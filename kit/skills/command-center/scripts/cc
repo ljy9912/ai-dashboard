@@ -1,0 +1,26 @@
+#!/bin/bash
+set -eu
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+config="$HOME/.gemini/config/command-center.env"
+if [ -r "$config" ]; then
+    set -a
+    . "$config"
+    set +a
+fi
+if [ -n "${CC_API_URL:-}" ]; then
+    remote_py="$HOME/.gemini/config/skills/command-center/scripts/cc_remote.py"
+    if [ -f "$remote_py" ]; then
+        exec "${CC_PYTHON:-python3}" "$remote_py" "$@"
+    fi
+fi
+if [ -n "${CC_HOME:-}" ] && [ -f "$CC_HOME/scripts/cc.py" ]; then
+    exec "${CC_PYTHON:-python3}" "$CC_HOME/scripts/cc.py" "$@"
+fi
+for cand in "$PWD" "/opt/agy-command-center"; do
+    if [ -f "$cand/scripts/cc.py" ] && [ -f "$cand/data/command_center.sqlite" ]; then
+        export CC_HOME="$cand"
+        exec "${CC_PYTHON:-python3}" "$cand/scripts/cc.py" "$@"
+    fi
+done
+echo "请先配置 ~/.gemini/config/command-center.env（CC_HOME 或 CC_API_URL）" >&2
+exit 1
