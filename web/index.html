@@ -8846,9 +8846,10 @@ function openQuestionModal(prefill = null) {
   const matchedCmdr = (state.overview?.commanders || []).find((cm) => cm.host && cm.host === chosenHost);
   document.getElementById("q-domain").value = (!opts.host && draft?.domain)
     ? draft.domain
-    : (matchedCmdr ? matchedCmdr.name : (chosenHost ? `${chosenHost} 总管` : "顶层总管"));
+    : (matchedCmdr ? matchedCmdr.name : (chosenHost ? `${chosenHost} 总管` : "研发总管"));
   if (draft?.priority) document.getElementById("q-priority").value = String(draft.priority);
   populateQuestionProjects(chosenHost, opts.path || draft?.path || "");
+  if (!opts.path && !draft?.path) syncQuestionProjectToNs();
   document.getElementById("q-title").value = draft?.title || "";
   document.getElementById("q-body").value = draft?.body || "";
   updateQuestionDraftStatus(draft?.savedAt || null);
@@ -9525,10 +9526,19 @@ document.addEventListener("keydown", (e) => {
 document.getElementById("q-host")?.addEventListener("change", (e) => {
   const h = e.target.value;
   const cm = (state.overview?.commanders || []).find((c) => c.host && c.host === h);
-  document.getElementById("q-domain").value = cm ? cm.name : (h ? `${h} 总管` : "顶层总管");
+  document.getElementById("q-domain").value = cm ? cm.name : (h ? `${h} 总管` : "研发总管");
   populateQuestionProjects(h, "");
   saveQuestionDraft();
 });
+// A project space named after a project directory preselects that directory.
+function syncQuestionProjectToNs() {
+  const ns = document.getElementById("q-ns")?.value;
+  const host = document.getElementById("q-host")?.value;
+  const sel = document.getElementById("q-project-select");
+  const pj = (state.overview?.projects || []).find((p) => p.host === host && p.namespace === ns);
+  if (sel && pj) sel.value = pj.path;
+}
+document.getElementById("q-ns")?.addEventListener("change", syncQuestionProjectToNs);
 ["q-ns", "q-project-select", "q-priority"].forEach((id) => {
   document.getElementById(id)?.addEventListener("change", saveQuestionDraft);
 });
@@ -9577,7 +9587,7 @@ document.getElementById("btn-submit-question").addEventListener("click", async (
   const host = (document.getElementById("q-host")?.value || "").trim();
   const workdir = (document.getElementById("q-project-select")?.value || "").trim();
   const exec_mode = (document.getElementById("q-exec-mode")?.value || (host === LOCAL_HOST_ID ? "agy_claude" : "agy_codex")).trim();
-  const domain = document.getElementById("q-domain").value.trim() || (host ? `${host} 总管` : "顶层总管");
+  const domain = document.getElementById("q-domain").value.trim() || (host ? `${host} 总管` : "研发总管");
   const priority = Number(document.getElementById("q-priority").value || 2);
   const body = document.getElementById("q-body").value.trim();
   if (!title) { toast("请填写问题或任务标题", "!"); return; }
