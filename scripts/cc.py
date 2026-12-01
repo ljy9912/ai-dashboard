@@ -1094,7 +1094,8 @@ def build_parser() -> argparse.ArgumentParser:
     t_u.add_argument("--status", default=None, choices=db.VALID_TASK_STATUSES)
     t_u.add_argument("--priority", type=int, default=None, choices=[1, 2, 3])
     t_u.add_argument("--pinned", default=None, choices=["0", "1"])
-    t_u.add_argument("--codex", default=None, help="Comma-separated tmux session names")
+    t_u.add_argument("--codex", "--session", dest="codex", default=None,
+                     help="Comma-separated tmux session names bound to this task (Codex or Claude Code)")
     t_u.add_argument("--summary", default=None)
     t_u.add_argument("--detail-md", default=None, help="Full Markdown report for wide detail view")
     t_u.add_argument("--detail-file", default=None, help="Read full Markdown report from file (or '-' for stdin)")
@@ -1205,7 +1206,8 @@ def build_parser() -> argparse.ArgumentParser:
     c_s.add_argument("--role", default=None)
     c_s.add_argument("--status", default=None, choices=db.VALID_COMMANDER_STATUSES)
     c_s.add_argument("--focus", default=None)
-    c_s.add_argument("--codex", default=None, help="Comma-separated tmux session names")
+    c_s.add_argument("--codex", "--session", dest="codex", default=None,
+                     help="Comma-separated tmux session names bound to this commander")
     c_s.add_argument("--json", action="store_true")
     c_s.set_defaults(func=cmd_commander_set)
 
@@ -1324,7 +1326,8 @@ def build_parser() -> argparse.ArgumentParser:
     actions = bus_p.add_subparsers(dest="action")
     send = actions.add_parser("send")
     send.add_argument("--to", required=True)
-    send.add_argument("--kind", required=True, choices=("dispatch", "escalate", "codex_done", "codex_gone", "note"))
+    send.add_argument("--kind", required=True, choices=("dispatch", "escalate", "codex_done", "codex_gone",
+                                                                 "claude_done", "claude_gone", "note"))
     send.add_argument("--from", dest="sender", default="")
     send.add_argument("--task", default="")
     send.add_argument("--session", default="")

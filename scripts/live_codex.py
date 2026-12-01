@@ -75,7 +75,12 @@ def collect_live_codex() -> list[dict[str, Any]]:
         kind = "agy" if native_agy else raw.get("kind", "other")
         state_detail = raw.get("state", "Idle")
         is_working = state_detail.startswith("Working")
-        state_short = "Working" if is_working else ("Idle" if kind == "codex" else "Active")
+        if is_working:
+            state_short = "Working"
+        elif kind == "claude" and state_detail.startswith("Waiting"):
+            state_short = "Waiting"
+        else:
+            state_short = "Idle" if kind in ("codex", "claude") else "Active"
 
         if kind != "codex":
             items.append(
@@ -86,7 +91,7 @@ def collect_live_codex() -> list[dict[str, Any]]:
                     "sid": "",
                     "state": state_short,
                     "state_detail": "AGY 指挥会话" if native_agy else state_detail,
-                    "is_working": False,
+                    "is_working": is_working if kind == "claude" else False,
                     "model": raw.get("cmd", "-"),
                     "context_pct": None,
                     "warn_ctx": False,

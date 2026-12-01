@@ -57,6 +57,7 @@ import knowledge  # noqa: E402
 import live_codex  # noqa: E402
 import memos  # noqa: E402
 import net_monitor  # noqa: E402
+import sessions  # noqa: E402
 import ssh_fleet  # noqa: E402
 import ws_pty  # noqa: E402
 
@@ -190,6 +191,8 @@ LIVE_CACHE = LiveCodexCache()
 NET_MONITOR = net_monitor.NetworkMonitor(interval_sec=45.0)
 FLEET_MONITOR = ssh_fleet.FleetMonitor(interval_sec=30.0)
 SHUTDOWN_EVENT = threading.Event()
+# Set in main(): when serving only on loopback without a login token, also pin the Host header.
+LOOPBACK_ONLY = False
 
 
 def _merged_live_codex(force: bool = False) -> tuple[list[dict[str, Any]], str]:
@@ -210,6 +213,14 @@ class CodexEventBridge(threading.Thread):
     def __init__(self):
         super().__init__(name="CodexEventBridge", daemon=True)
         self.prev_state = {}
+        self.prev_claude: dict[str, list[str]] = {}
+
+    @staticmethod
+    def _session_missing(name):
+        check = subprocess.run([live_codex.TMUX_BIN, "has-session", "-t", "=" + name], capture_output=True,
+                               text=True, timeout=1, env={**os.environ, "LC_ALL": "C"})
+        missing = ("can't find session", "no server running", "No such file or directory")
+        return check.returncode == 1 and any(reason in check.stderr for reason in missing)
 
     @staticmethod
     def _publish(name, binding, kind, tail, turn_id=None):
@@ -271,6 +282,22 @@ class CodexEventBridge(threading.Thread):
                 self._publish(name, binding, "codex_done", tail, previous.active_turn)
                 previous.active_turn = None
                 previous.idle_samples = 0
+
+        # Claude Code reports finished turns through its Stop hook (claude_hook_notify.py);
+        # the bridge only reports a bound Claude session that went away.
+        claude_live = {item["session"]: item for item in items if item["kind"] == "claude"}
+        for name, item in claude_live.items():
+            self.prev_claude[name] = [part for part in str(item.get("pane_tail") or "").split(" | ") if part]
+        for name in list(self.prev_claude.keys() - claude_live.keys()):
+            try:
+                if name not in other and not self._session_missing(name):
+                    continue  # Possibly a failed board read; look again next round.
+            except (OSError, subprocess.SubprocessError):
+                continue
+            tail = self.prev_claude.pop(name)
+            binding = bindings.get(name)
+            if binding:
+                self._publish(name, binding, "claude_gone", tail)
 
     def run(self):
         while not SHUTDOWN_EVENT.is_set():
@@ -659,7 +686,26 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 pass
         return False
 
+    def _same_origin(self) -> bool:
+        """Reject cross-site requests and DNS rebinding.
+
+        Browsers attach Origin to cross-site fetches and to every WebSocket handshake, so a page
+        on another site could otherwise drive the API or open the shell WebSocket on this machine.
+        """
+        host_hdr = (self.headers.get("Host") or "").strip().lower()
+        if LOOPBACK_ONLY:
+            hostname = host_hdr.split("]")[0] + "]" if host_hdr.startswith("[") else host_hdr.rsplit(":", 1)[0]
+            if hostname not in ("127.0.0.1", "localhost", "[::1]"):
+                return False
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if origin:
+            return urllib.parse.urlsplit(origin).netloc == host_hdr
+        return True
+
     def _require_auth(self, path: str) -> bool:
+        if not self._same_origin():
+            self._send_error(HTTPStatus.FORBIDDEN, "拒绝跨站请求")
+            return False
         if not AUTH.enabled:
             return True
         if path in ("/", "/index.html", "/api/auth/status", "/api/auth/login", "/api/auth/logout"):
@@ -809,6 +855,22 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
 
             if path == "/api/network":
                 self._send_json({"ok": True, **NET_MONITOR.get_snapshot()})
+                return
+
+            if path == "/api/sessions":
+                items, cached_at = LIVE_CACHE.get(force=qs.get("refresh", ["0"])[0] == "1")
+                with closing(db.connect()) as conn:
+                    bindings = db.session_bindings(conn)
+                    titles = {t["id"]: t["title"] for t in db.list_tasks(conn)}
+                listed = sessions.describe(items or [], bindings, titles)
+                claude_names = {x["session"] for x in listed if x["kind"] == "claude"}
+                self._send_json({
+                    "ok": True,
+                    "sessions": listed,
+                    "cached_at": cached_at,
+                    "recent_claude": sessions.recent_claude_conversations(running_names=claude_names),
+                    "home": str(Path.home()),
+                })
                 return
 
             if path == "/api/events":
@@ -1735,6 +1797,38 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "restarting": True, "message": "服务将在 1 秒内平滑重启"})
                 return
 
+            if path == "/api/sessions":
+                try:
+                    res = sessions.spawn(
+                        str(body.get("kind") or ""),
+                        name=str(body.get("name") or ""),
+                        cwd=str(body.get("cwd") or ""),
+                        prompt=str(body.get("prompt") or ""),
+                        resume=str(body.get("resume") or ""),
+                    )
+                except (ValueError, FileNotFoundError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                except (RuntimeError, subprocess.SubprocessError) as exc:
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                    return
+                LIVE_CACHE.get(force=True)
+                SSE_BROKER.publish("refresh", {"reason": "session_started", "session": res.get("session", "")})
+                self._send_json({"ok": True, **res}, status=201)
+                return
+
+            if path.startswith("/api/sessions/") and path.endswith("/kill"):
+                name = urllib.parse.unquote(path[len("/api/sessions/"):-len("/kill")])
+                try:
+                    sessions.kill(name)
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                LIVE_CACHE.get(force=True)
+                SSE_BROKER.publish("refresh", {"reason": "session_killed", "session": name})
+                self._send_json({"ok": True, "session": name})
+                return
+
             if path == "/api/network/check":
                 snap = NET_MONITOR.run_probe()
                 SSE_BROKER.publish("network", NET_MONITOR.get_summary())
@@ -2273,6 +2367,8 @@ def main() -> int:
     fleet_watcher = threading.Thread(target=_fleet_monitor_loop, name="ssh-fleet-monitor", daemon=True)
     fleet_watcher.start()
 
+    global LOOPBACK_ONLY
+    LOOPBACK_ONLY = args.host in ("127.0.0.1", "localhost", "::1") and not AUTH.enabled
     srv = CommandCenterServer((args.host, args.port), CommandCenterHandler)
 
     def _handle_sig(_signum: int, _frame: Any) -> None:

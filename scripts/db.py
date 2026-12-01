@@ -37,7 +37,7 @@ VALID_EVENT_KINDS = (
 
 USER_QUESTION_INBOX_KINDS = ("comment", "question", "new_question")
 
-VALID_EXEC_MODES = ("agy_codex", "agy_only")
+VALID_EXEC_MODES = ("agy_codex", "agy_only", "agy_claude")
 
 
 def is_local_host_id(host: str | None) -> bool:
@@ -46,13 +46,14 @@ def is_local_host_id(host: str | None) -> bool:
 
 
 def normalize_exec_mode(exec_mode: str | None, host: str | None = None) -> str:
-    """Enforce single-AGY mode on the local control machine; default compute hosts to AGY+Codex."""
-    if is_local_host_id(host):
-        return "agy_only"
+    """Local machine: AGY alone or AGY directing Claude Code; compute hosts default to AGY+Codex."""
     em = (exec_mode or "").strip().lower()
+    if is_local_host_id(host):
+        return em if em in ("agy_only", "agy_claude") else "agy_claude"
     if em in VALID_EXEC_MODES:
         return em
-    return "agy_codex"
+    # Tasks without a host are handled by the local dev commander, which delegates to Claude Code.
+    return "agy_codex" if (host or "").strip() else "agy_claude"
 
 
 VALID_COMMANDER_STATUSES = ("active", "busy", "standby")

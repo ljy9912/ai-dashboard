@@ -5,7 +5,8 @@
 | 输入 | owner_id | 角色手册（相对本目录） | 负责的决定 |
 |---|---|---|---|
 | 新需求、跨项目取舍、未指派事项 | chief | roles/l1-chief.md | 顶层总管 L1 确认范围，创建任务，分派负责人 |
-| 功能开发、缺陷修复与测试 | dev-commander | roles/l2-commander.md | 常驻 L2 管理研发，交给 Codex 实现 |
+| 功能开发、缺陷修复与测试 | dev-commander | roles/dev-commander.md | 本机研发总管，交给 Claude Code 实现并验收 |
+| 写作、改文章 | 机主本人 | 无（写作会话） | 机主直接与 AGY 写作会话协作，不经任务总线 |
 | 调研比较、证据整理与验证 | research-commander | roles/l2-commander.md | 常驻 L2 组织调研，核验结论 |
 | 一次性查找或质量复核 | 由相应 L2 接收结果 | roles/l3-flash-scout.md 或 roles/l3-qa-reviewer.md | 短命 L3 返回证据后结束 |
 
@@ -21,4 +22,4 @@
 4. 每位负责人待命时只保留一个阻塞式 `cc watch --owner 自己的ID --json`；chief 增加 `--include-unassigned`。收到事件后核对卡片、处理、按事件 ID 签收，再进入等待。长回合里的进度旁白不算完成。无需模型定时询问。
 5. 用户拍板用选择卡。需要人改目标、跨项目资源冲突或需要更高权限时才升级。代码提交、远端发布和机器配置以机主授权为准。
 
-看板命令见 skills/command-center/SKILL.md；启动、联系和检查 Codex 见 skills/codex-chief-of-staff/SKILL.md。
+看板命令见 skills/command-center/SKILL.md；启动、联系和检查 Claude Code 见 skills/claude-code-worker/SKILL.md，Codex 见 skills/codex-chief-of-staff/SKILL.md。

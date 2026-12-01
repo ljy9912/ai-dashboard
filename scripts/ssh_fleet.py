@@ -169,7 +169,7 @@ except Exception:
 extra_path = os.path.expanduser("~/.local/bin") + ":" + os.path.expanduser("~/.npm-global/bin") + ":/usr/local/bin:/usr/bin:/bin"
 probe_env = {**os.environ, "PATH": extra_path + ":" + os.environ.get("PATH", ""), "LC_ALL": "C"}
 
-for t in ("tmux", "nvidia-smi", "codex", "agy"):
+for t in ("tmux", "nvidia-smi", "codex", "claude", "agy"):
     out["tools"][t] = bool(shutil.which(t, path=probe_env["PATH"]))
 
 if out["tools"].get("nvidia-smi"):
@@ -456,6 +456,14 @@ if exec_mode_cfg == "agy_codex":
             "message": "当前节点为「AGY 指挥 Codex 模式」，已安装 Codex CLI 但尚未登录（缺少 ~/.codex/auth.json），AGY 总管无法委派 Codex 子代理。",
             "action": "open_term",
         })
+elif exec_mode_cfg == "agy_claude" and launcher_exists and not out["tools"].get("claude"):
+    issues.append({
+        "code": "claude_not_installed",
+        "severity": "warn",
+        "agent": "Claude",
+        "message": "当前节点配置为「AGY 指挥 Claude Code 模式」，但找不到 claude 命令，总管无法派发研发任务。",
+        "action": "open_term",
+    })
 
 out["diag"] = {
     "exec_mode": exec_mode_cfg,
@@ -686,7 +694,10 @@ def _normalize_host_entry(raw: dict[str, Any]) -> dict[str, Any]:
         scan_roots = []
     local_flag = bool(raw.get("is_local", is_local_target(target)))
     raw_exec_mode = str(raw.get("exec_mode") or "").strip().lower()
-    exec_mode = "agy_only" if local_flag else (raw_exec_mode if raw_exec_mode in ("agy_codex", "agy_only") else "agy_codex")
+    if local_flag:
+        exec_mode = raw_exec_mode if raw_exec_mode in ("agy_only", "agy_claude") else "agy_only"
+    else:
+        exec_mode = raw_exec_mode if raw_exec_mode in ("agy_codex", "agy_only", "agy_claude") else "agy_codex"
     raw_mode = str(raw.get("host_mode") or ("cluster" if hid == "Fleet-Root" and "host_mode" not in raw else "single")).strip().lower()
     host_mode = "cluster" if raw_mode == "cluster" else "single"
     default_env_p = "/data/workspace/chengyuxiao/Full-Duplex-Interaction-Agent-/.env" if hid == "Fleet-Root" and "cluster_env_path" not in raw else ""
@@ -699,7 +710,8 @@ def _normalize_host_entry(raw: dict[str, Any]) -> dict[str, Any]:
         "enabled": bool(raw.get("enabled", True)),
         "is_local": local_flag,
         "exec_mode": exec_mode,
-        "local_warning": str(raw.get("local_warning") or (DEFAULT_LOCAL_WARNING if local_flag else "")).strip(),
+        "local_warning": str(raw["local_warning"] if "local_warning" in raw
+                             else (DEFAULT_LOCAL_WARNING if local_flag else "")).strip(),
         "host_mode": host_mode,
         "cluster_env_path": str(raw.get("cluster_env_path") if raw.get("cluster_env_path") is not None else default_env_p).strip(),
         "cluster_nodes": str(raw.get("cluster_nodes") or "").strip(),

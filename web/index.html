@@ -1007,6 +1007,32 @@
   }
   .net-mini-label { font-size: 10.5px; color: var(--text-subtle); font-weight: 700; letter-spacing: 0.03em; margin-bottom: 3px; }
   .net-svc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  /* ======================== Sessions workspace ======================== */
+  .sess-group { margin-top: 6px; }
+  .sess-group-sub { font-size: 12px; color: var(--text-subtle); font-weight: 500; }
+  .sess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 12px; }
+  .sess-card {
+    padding: 12px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 7px; min-width: 0; box-shadow: var(--shadow-sm);
+  }
+  .sess-card.is-waiting { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+  .sess-name { font-family: var(--mono); font-size: 13.5px; overflow-wrap: anywhere; }
+  .sess-state { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+  .sess-state.st-working { color: var(--success); background: var(--success-soft); border-color: transparent; }
+  .sess-state.st-waiting { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+  .sess-cwd { font-family: var(--mono); font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess-warn { font-size: 12px; color: var(--warn); font-weight: 600; }
+  .sess-tail {
+    font-family: var(--mono); font-size: 11px; color: var(--text-subtle); background: var(--surface-2);
+    border-radius: var(--radius-sm); padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .sess-empty { font-size: 12.5px; color: var(--text-subtle); padding: 10px 2px; }
+  .sess-recent { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+  .sess-recent-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); min-width: 0; }
+  .sess-recent-row:first-child { border-top: none; }
+  .sess-recent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .sess-recent-title { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess-recent-meta { font-family: var(--mono); font-size: 11px; color: var(--text-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .net-route { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
   .net-route.proxy { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
   .net-svc-card {
@@ -3165,6 +3191,7 @@
       <div class="ns-bar" id="ns-bar"></div>
       <div class="row-wrap">
         <div class="view-tabs">
+          <button class="view-tab" data-view="sessions">会话</button>
           <button class="view-tab active" data-view="board">任务看板</button>
           <button class="view-tab" data-view="digest">晨报总览</button>
           <button class="view-tab" data-view="panorama">指挥官与 Codex</button>
@@ -3235,6 +3262,7 @@
     </div>
   </section>
 
+  <section id="view-sessions" style="display:none;"></section>
   <section id="view-board"></section>
   <section id="view-digest" style="display:none;"></section>
   <section id="view-panorama" style="display:none;"></section>
@@ -3337,8 +3365,9 @@
       <div class="field" style="flex:1; min-width:185px;">
         <label>执行协同模式</label>
         <select id="q-exec-mode">
+          <option value="agy_claude">🧑‍💻 AGY 指挥 Claude Code（本机）</option>
           <option value="agy_codex">🤝 AGY 指挥 Codex 模式</option>
-          <option value="agy_only">⚡ 单 AGY 独立模式（仅 Local 中控机）</option>
+          <option value="agy_only">⚡ 单 AGY 独立模式</option>
         </select>
       </div>
       <div class="field" style="width:118px;">
@@ -3365,6 +3394,34 @@
 </div>
 
 <!-- Create Namespace Modal -->
+<div class="modal-backdrop" id="modal-session-new">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="row-between">
+      <div style="font-size:16px; font-weight:700;" id="sn-title">新建会话</div>
+      <button class="btn btn-sm btn-ghost" onclick="closeModal('modal-session-new')">✕</button>
+    </div>
+    <input id="sn-kind" type="hidden" value="claude" />
+    <div style="font-size:12.5px; color:var(--text-muted);" id="sn-hint"></div>
+    <div class="field">
+      <label>工作目录</label>
+      <input id="sn-cwd" type="text" list="sn-cwd-list" placeholder="~/项目目录" />
+      <datalist id="sn-cwd-list"></datalist>
+    </div>
+    <div class="field">
+      <label>会话名（可选，留空自动生成）</label>
+      <input id="sn-name" type="text" placeholder="如 claude-paper-fig" />
+    </div>
+    <div class="field">
+      <label id="sn-prompt-label">第一条消息（可选）</label>
+      <textarea id="sn-prompt" rows="4" placeholder="留空则打开后再输入"></textarea>
+    </div>
+    <div class="row-between" style="justify-content:flex-end;">
+      <button class="btn" onclick="closeModal('modal-session-new')">取消</button>
+      <button class="btn btn-primary has-ripple" id="btn-submit-session">启动并打开</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="modal-ns">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="row-between">
@@ -3558,10 +3615,11 @@
         </select>
       </div>
       <div class="field" style="flex:1; min-width:180px;">
-        <label>AI 协作模式（仅 Local 中控机为单 AGY）</label>
+        <label>AI 协作模式</label>
         <select id="hcfg-exec-mode">
+          <option value="agy_claude">🧑‍💻 AGY 指挥 Claude Code（本机）</option>
           <option value="agy_codex">🤝 AGY 指挥 Codex 模式（远端标准）</option>
-          <option value="agy_only">⚡ 单 AGY 独立模式（仅 Local 中控机）</option>
+          <option value="agy_only">⚡ 单 AGY 独立模式</option>
         </select>
       </div>
     </div>
@@ -3812,7 +3870,8 @@ const state = {
   namespace: localStorage.getItem("cc_ns") || "all",
   tlOrder: localStorage.getItem("cc_tl_order") || "asc",
   heroCollapsed: localStorage.getItem("cc_hero_collapsed") === "1",
-  view: "board",
+  view: localStorage.getItem("cc_view") || "sessions",
+  sessionsData: null,
   digestHours: 24,
   statusFilter: "all",
   domainFilter: "all",
@@ -4636,7 +4695,7 @@ function renderHeroMetrics() {
     </button>
     <button type="button" class="hero-metric" id="hero-go-panorama">
       ${avatarsHtml ? `<span class="avatar-stack">${avatarsHtml}</span>` : ""}
-      <span>活跃 Codex <strong class="stat-num">${workingCodex}</strong></span>
+      <span>工作中会话 <strong class="stat-num">${workingCodex}</strong></span>
     </button>
   `;
   document.getElementById("hero-go-reply")?.addEventListener("click", () => {
@@ -4661,7 +4720,7 @@ function renderHeroMetrics() {
     renderBoard(true);
   });
   document.getElementById("hero-go-digest")?.addEventListener("click", () => switchView("digest"));
-  document.getElementById("hero-go-panorama")?.addEventListener("click", () => switchView("panorama"));
+  document.getElementById("hero-go-panorama")?.addEventListener("click", () => switchView("sessions"));
 }
 
 /* Gentle Ambient Canvas (Crystal Petals & Sparkles for Elysia; Hand-drawn Hearts & Stars for Maltese) */
@@ -5280,6 +5339,9 @@ function taskMatchesFilters(t) {
 
 /* ======================== Clean Outer Board (No Inline Voting Controls!) ======================== */
 function execModeBadgeHtml(mode, compact = false) {
+  if (mode === "agy_claude") {
+    return `<span class="badge b-domain" title="AGY 指挥 Claude Code 模式（研发总管负责拆解与验收，派 Claude Code 会话执行编码与测试）">🧑‍💻 ${compact ? "AGY+Claude" : "AGY 指挥 Claude Code"}</span>`;
+  }
   if (mode === "agy_only") {
     return `<span class="badge b-archived" style="border-color:color-mix(in srgb, var(--primary) 35%, var(--border)); color:var(--primary);" title="单 AGY 独立模式（仅 Local 中控本机启用，AGY 直接独立完成轻量修改，不调用 Codex）">⚡ ${compact ? "单 AGY" : "单 AGY 模式"}</span>`;
   }
@@ -5960,15 +6022,234 @@ function renderPanorama(force = false) {
   });
 }
 
+/* ======================== Sessions workspace ======================== */
+const LOCAL_HOST_ID = "OpenLens-Local";
+const SESSION_GROUPS = [
+  { key: "commander", title: "研发总管", sub: "AGY 拆解任务、派 Claude Code 执行并验收", empty: "研发总管未运行。点右上角「⚡ 研发总管」启动，再到任务看板给它派活。" },
+  { key: "claude", title: "Claude Code", sub: "研发总管派出的工人，或你直接开的 Claude Code", empty: "暂无运行中的 Claude Code 会话。" },
+  { key: "writer", title: "写作会话 · AGY", sub: "你直接和 AGY 协作，比如改文章", empty: "暂无写作会话。点右上角「＋ 写作会话」开一个。" },
+  { key: "codex", title: "Codex", sub: "", empty: "" },
+  { key: "other", title: "其它 tmux 会话", sub: "", empty: "" },
+];
+const SESSION_STATE_LABEL = { Working: "工作中", Idle: "空闲", Waiting: "等待确认", Active: "运行中" };
+const SESSION_KIND_LABEL = { claude: "Claude Code", agy: "AGY", codex: "Codex" };
+
+function shortPath(p) {
+  const home = state.sessionsData?.home || "";
+  if (!p) return "";
+  return home && (p === home || p.startsWith(home + "/")) ? "~" + p.slice(home.length) : p;
+}
+
+async function fetchSessions(force = false) {
+  try {
+    const res = await fetch(`api/sessions${force ? "?refresh=1" : ""}`);
+    const data = await res.json();
+    if (res.status === 401 && data.auth_required) { openAuthModal(); return; }
+    if (data.ok) {
+      state.sessionsData = data;
+      if (state.view === "sessions") renderSessions();
+    }
+  } catch {}
+}
+
+function sessionCardHtml(x) {
+  const st = x.state || "Active";
+  const waiting = st === "Waiting";
+  const detail = waiting
+    ? (String(x.state_detail || "").includes("trust") ? "Claude Code 在等你确认是否信任这个目录：打开后用 ↓ 选 Yes 再回车" : "界面上有选择框在等你确认")
+    : "";
+  const bound = x.task_id
+    ? `<span class="badge b-domain" title="${esc(x.task_title || "")}">任务 ${esc(x.task_id)}</span>`
+    : (x.owner ? `<span class="badge b-domain">${esc(x.owner)}</span>` : "");
+  return `<div class="sess-card ${waiting ? "is-waiting" : ""}">
+    <div class="row-between" style="gap:8px; flex-wrap:nowrap;">
+      <div class="row-wrap" style="gap:6px; min-width:0;">
+        <span class="${x.is_working ? "dot-work" : "dot-idle"}"></span>
+        <strong class="sess-name">${esc(x.session)}</strong>
+        <span class="badge b-archived">${esc(SESSION_KIND_LABEL[x.kind] || x.kind || "tmux")}</span>
+        <span class="sess-state st-${esc(st.toLowerCase())}" title="${esc(x.state_detail || "")}">${esc(SESSION_STATE_LABEL[st] || st)}</span>
+        ${bound}
+      </div>
+      <div class="row-wrap" style="gap:6px; flex-shrink:0;">
+        <button class="btn btn-sm btn-primary has-ripple" data-sess-open="${esc(x.session)}">打开</button>
+        <button class="btn btn-sm btn-ghost" data-sess-kill="${esc(x.session)}" title="结束这个 tmux 会话">结束</button>
+      </div>
+    </div>
+    ${x.cwd ? `<div class="sess-cwd" title="${esc(x.cwd)}">📁 ${esc(shortPath(x.cwd))}</div>` : ""}
+    ${detail ? `<div class="sess-warn">${esc(detail)}</div>` : ""}
+    ${x.task_title ? `<div style="font-size:12.5px; color:var(--text-muted);">${esc(x.task_title)}</div>` : ""}
+    ${x.pane_tail ? `<div class="sess-tail" title="${esc(x.pane_tail)}">${esc(x.pane_tail)}</div>` : ""}
+  </div>`;
+}
+
+function recentClaudeHtml(list) {
+  if (!list.length) return `<div class="sess-empty">还没有 Claude Code 对话记录。</div>`;
+  return `<div class="sess-recent">${list.map((c) => `
+    <div class="sess-recent-row">
+      <div class="sess-recent-main">
+        <div class="sess-recent-title" title="${esc(c.title)}">${esc(c.title)}</div>
+        <div class="sess-recent-meta">${esc(relTime(new Date(c.updated_at * 1000).toISOString()))} · ${esc(shortPath(c.cwd) || "未知目录")}</div>
+      </div>
+      ${c.running
+        ? `<span class="badge b-archived">运行中</span>`
+        : `<button class="btn btn-sm has-ripple" data-sess-resume="${esc(c.id)}" data-sess-cwd="${esc(c.cwd || "")}" data-sess-updated="${c.updated_at}" title="在新的 tmux 会话里续接这段对话">续接</button>`}
+    </div>`).join("")}</div>`;
+}
+
+function renderSessions(force = false) {
+  const root = document.getElementById("view-sessions");
+  if (!root) return;
+  const data = state.sessionsData;
+  const sig = JSON.stringify(data ? [data.sessions, data.recent_claude] : null);
+  if (!force && sig === state.lastSessionsSig) return;
+  state.lastSessionsSig = sig;
+  const list = data?.sessions || [];
+  const commander = list.find((x) => x.group === "commander");
+  let html = `<div class="section-head" style="margin-top:4px;">
+      <div class="section-title">会话工作台 <span class="count-tag">${list.length} 个运行中</span></div>
+      <div class="row-wrap" style="gap:8px;">
+        <button class="btn btn-sm has-ripple" data-sess-new="writer">＋ 写作会话</button>
+        <button class="btn btn-sm has-ripple" data-sess-new="claude">＋ Claude Code</button>
+        <button class="btn btn-sm btn-primary has-ripple" id="btn-sess-commander">⚡ 研发总管${commander ? "" : "（启动）"}</button>
+        <button class="btn btn-sm btn-ghost" id="btn-sess-refresh" title="刷新">↻</button>
+      </div>
+    </div>
+    <div class="calm-banner" style="margin-bottom:6px;"><span>点「打开」即在浏览器里接上原来的 tmux 会话；关掉终端窗口不会结束会话，本机终端里用 <code>tmux attach -t 会话名</code> 也能接着用。</span></div>`;
+  if (!data) {
+    html += `<div class="sess-empty">正在读取本机会话…</div>`;
+  } else {
+    for (const g of SESSION_GROUPS) {
+      const items = list.filter((x) => x.group === g.key);
+      if (!items.length && !g.empty) continue;
+      html += `<div class="sess-group">
+        <div class="section-head"><div class="section-title">${esc(g.title)} <span class="count-tag">${items.length}</span>
+          ${g.sub ? `<span class="sess-group-sub">${esc(g.sub)}</span>` : ""}</div></div>
+        ${items.length ? `<div class="sess-grid">${items.map(sessionCardHtml).join("")}</div>` : `<div class="sess-empty">${esc(g.empty)}</div>`}
+      </div>`;
+    }
+    html += `<div class="sess-group">
+      <div class="section-head"><div class="section-title">最近的 Claude Code 对话 <span class="sess-group-sub">包括在 VS Code 里用过的，可在浏览器里续接</span></div></div>
+      ${recentClaudeHtml(data.recent_claude || [])}
+    </div>`;
+  }
+  root.innerHTML = html;
+
+  root.querySelectorAll("[data-sess-open]").forEach((b) => b.addEventListener("click", () => openSessionTerminal(b.dataset.sessOpen)));
+  root.querySelectorAll("[data-sess-kill]").forEach((b) => b.addEventListener("click", () => killSession(b.dataset.sessKill)));
+  root.querySelectorAll("[data-sess-new]").forEach((b) => b.addEventListener("click", () => openNewSessionModal(b.dataset.sessNew)));
+  root.querySelectorAll("[data-sess-resume]").forEach((b) => b.addEventListener("click", () => resumeClaudeConversation(b.dataset.sessResume, b.dataset.sessCwd, b)));
+  document.getElementById("btn-sess-refresh")?.addEventListener("click", () => fetchSessions(true));
+  document.getElementById("btn-sess-commander")?.addEventListener("click", () => openDevCommander());
+}
+
+function openSessionTerminal(name) {
+  if (!name) return;
+  openLiveTerminal({ host: LOCAL_HOST_ID, tmux: name, label: name });
+}
+
+async function killSession(name) {
+  if (!name || !confirm(`结束会话 ${name}？\n会话里正在进行的工作会被中断（对话记录仍保留，之后可以续接）。`)) return;
+  try {
+    await postJson(`api/sessions/${encodeURIComponent(name)}/kill`, {});
+    toast(`已结束 ${name}`);
+  } catch (err) {
+    toast(`结束失败: ${err.message}`, "!");
+  }
+  fetchSessions(true);
+}
+
+async function startSession(payload) {
+  const res = await postJson("api/sessions", payload);
+  toast(res.needs_trust ? `已启动 ${res.session}，请在终端里确认信任该目录` : `已启动 ${res.session}`);
+  if (res.session) openSessionTerminal(res.session);
+  fetchSessions(true);
+  return res;
+}
+
+async function openDevCommander() {
+  const running = (state.sessionsData?.sessions || []).find((x) => x.group === "commander");
+  if (running) { openSessionTerminal(running.session); return; }
+  try {
+    await startSession({ kind: "commander" });
+  } catch (err) {
+    toast(`启动研发总管失败: ${err.message}`, "!");
+  }
+}
+
+async function resumeClaudeConversation(id, cwd, btn) {
+  const ageSec = Date.now() / 1000 - Number(btn?.dataset.sessUpdated || 0);
+  if (ageSec < 300 && !confirm(`这段对话 ${Math.max(1, Math.round(ageSec / 60))} 分钟内还有更新，可能正在 VS Code 或别的终端里使用。\n确定要在新会话里续接吗？两边同时写可能互相干扰。`)) return;
+  if (btn) btn.disabled = true;
+  try {
+    await startSession({ kind: "claude", resume: id, cwd: cwd || "~" });
+  } catch (err) {
+    toast(`续接失败: ${err.message}`, "!");
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openNewSessionModal(kind) {
+  const isWriter = kind === "writer";
+  document.getElementById("sn-kind").value = kind;
+  document.getElementById("sn-title").textContent = isWriter ? "新建写作会话（AGY）" : "新建 Claude Code 会话";
+  document.getElementById("sn-hint").textContent = isWriter
+    ? "直接和 AGY 对话的会话，适合改文章。AGY 走 7890 代理。"
+    : "直接和 Claude Code 对话的会话。需要研发总管统筹验收的活，请在任务看板派给研发总管。";
+  document.getElementById("sn-prompt-label").textContent = isWriter ? "开场说明（可选）" : "第一条消息（可选）";
+  document.getElementById("sn-name").value = "";
+  document.getElementById("sn-name").placeholder = isWriter ? "如 write-paper（留空自动生成）" : "如 claude-fig（留空自动生成）";
+  document.getElementById("sn-prompt").value = "";
+  const cwds = new Set();
+  for (const x of state.sessionsData?.sessions || []) if (x.cwd) cwds.add(shortPath(x.cwd));
+  for (const c of state.sessionsData?.recent_claude || []) if (c.cwd) cwds.add(shortPath(c.cwd));
+  for (const pj of state.overview?.projects || []) if (pj.path && (pj.host || LOCAL_HOST_ID) === LOCAL_HOST_ID) cwds.add(shortPath(pj.path));
+  document.getElementById("sn-cwd-list").innerHTML = [...cwds].map((c) => `<option value="${esc(c)}"></option>`).join("");
+  const cwdEl = document.getElementById("sn-cwd");
+  if (!cwdEl.value) cwdEl.value = [...cwds][0] || "~";
+  openModal("modal-session-new");
+  setTimeout(() => cwdEl.focus(), 50);
+}
+
+document.getElementById("btn-submit-session")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const payload = {
+    kind: document.getElementById("sn-kind").value,
+    cwd: document.getElementById("sn-cwd").value.trim() || "~",
+    name: document.getElementById("sn-name").value.trim(),
+    prompt: document.getElementById("sn-prompt").value.trim(),
+  };
+  btn.disabled = true;
+  try {
+    await startSession(payload);
+    closeModal("modal-session-new");
+  } catch (err) {
+    toast(`启动失败: ${err.message}`, "!");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+setInterval(() => {
+  if (state.view === "sessions" && document.visibilityState === "visible") fetchSessions(false);
+}, 8000);
+
 function switchView(v) {
   state.view = v;
+  try { localStorage.setItem("cc_view", v); } catch (e) {}
   document.querySelectorAll(".view-tab").forEach((x) => x.classList.toggle("active", x.dataset.view === v));
   renderCurrentView(true);
+  if (v === "sessions") fetchSessions(true);
   if (v === "digest") fetchDigest();
   if (v === "fleet") fetchSshAudit();
 }
 
 function renderCurrentView(force = false) {
+  document.getElementById("view-sessions").style.display = state.view === "sessions" ? "" : "none";
+  if (state.view === "sessions") {
+    ["board", "digest", "panorama", "fleet"].forEach((v) => { document.getElementById(`view-${v}`).style.display = "none"; });
+    renderSessions(force);
+    return;
+  }
   if (!state.overview) return;
   document.getElementById("view-board").style.display = state.view === "board" ? "" : "none";
   document.getElementById("view-digest").style.display = state.view === "digest" ? "" : "none";
@@ -6127,19 +6408,20 @@ function renderHostAiSummaryCard(h) {
   const cdx7 = cdx.usage?.days_7 || {};
   const cdxTd = cdx.usage?.today || {};
   const priPct = pri ? Number(pri.used_percent || 0) : null;
-  const isAgyOnly = h.exec_mode === "agy_only" || h.is_local;
+  const hostMode = h.exec_mode || (h.is_local ? "agy_only" : "agy_codex");
+  const isAgyOnly = hostMode !== "agy_codex"; // no Codex on this host
   return `<div class="resource-item">
     <div class="row-between" style="gap:6px; flex-wrap:wrap;">
       <strong style="font-family:var(--mono); font-size:13px;">${esc(h.name)}</strong>
       <div class="row-wrap" style="gap:4px;">
-        ${execModeBadgeHtml(isAgyOnly ? "agy_only" : "agy_codex", true)}
-        <span style="font-size:11px; color:var(--text-subtle);">${isAgyOnly ? "中控轻量" : (rl.plan_type ? `Codex ${esc(rl.plan_type)}` : "在线")}</span>
+        ${execModeBadgeHtml(hostMode, true)}
+        <span style="font-size:11px; color:var(--text-subtle);">${isAgyOnly ? (hostMode === "agy_claude" ? "Claude Code 执行" : "单 AGY") : (rl.plan_type ? `Codex ${esc(rl.plan_type)}` : "在线")}</span>
       </div>
     </div>
     <div style="font-family:var(--mono); font-size:11.5px; color:var(--text-muted); line-height:1.5;">
       <div>AGY 总管: <strong>${esc(agy.current_model || "默认")}</strong> · 今日 ${fmtTokens(agyTd.total_tokens)} / 7天 ${fmtTokens(agy7.total_tokens)}</div>
       ${isAgyOnly
-        ? `<div style="color:var(--text-subtle);">执行方式: 单 AGY 直接独立处理（本机不启用 Codex）</div>`
+        ? `<div style="color:var(--text-subtle);">${hostMode === "agy_claude" ? "执行方式: AGY 总管派 Claude Code 会话执行研发任务" : "执行方式: 单 AGY 直接独立处理（不启用 Codex）"}</div>`
         : `<div>Codex: <strong>${esc(cdx.current_model || "未配置")}</strong> (${esc(cdx.current_effort || "-")}) · 今日 ${fmtTokens(cdxTd.total_tokens)} / 7天 ${fmtTokens(cdx7.total_tokens)}</div>`}
     </div>
     ${(!isAgyOnly && pri) ? `<div>
@@ -6211,10 +6493,11 @@ function renderHostAiPanel(h) {
     </div>`;
   };
 
-  const isAgyOnly = h.exec_mode === "agy_only" || h.is_local;
+  const hostMode = h.exec_mode || (h.is_local ? "agy_only" : "agy_codex");
+  const isAgyOnly = hostMode !== "agy_codex"; // no Codex on this host
   return `<div class="ai-panel" data-ai-host-panel="${esc(h.id)}">
     <div class="row-between" style="gap:6px; flex-wrap:wrap;">
-      <strong style="font-size:12px;">🤖 模型选择与实时用量（${isAgyOnly ? "单 AGY 模式" : "AGY 总管 · Codex"}）</strong>
+      <strong style="font-size:12px;">🤖 模型选择与实时用量（${hostMode === "agy_claude" ? "AGY 总管 · Claude Code" : isAgyOnly ? "单 AGY 模式" : "AGY 总管 · Codex"}）</strong>
       <div class="row-wrap" style="gap:5px;">
         <button type="button" class="preset-chip" data-refresh-ai="${esc(h.id)}">↻ 刷新用量</button>
         <button type="button" class="btn btn-sm btn-primary has-ripple" style="padding:2px 9px; font-size:11.5px;" data-save-ai="${esc(h.id)}">保存模型</button>
@@ -6365,7 +6648,7 @@ function renderFleet(force = false) {
       const memGbUsed = (m.mem_used_mb / 1024).toFixed(1);
       const memGbTot = (m.mem_total_mb / 1024).toFixed(1);
       const tools = m.tools || {};
-      const toolBadges = ["tmux", "nvidia-smi", "codex", "agy"].filter((t) => tools[t]).map((t) =>
+      const toolBadges = ["tmux", "nvidia-smi", "codex", "claude", "agy"].filter((t) => tools[t]).map((t) =>
         `<span class="badge b-archived" style="font-family:var(--mono); font-size:10.5px;">✓ ${esc(t)}</span>`
       ).join("");
 
@@ -6506,7 +6789,11 @@ function renderFleet(force = false) {
             : (dg.commander_state === "stopped"
               ? `<span class="badge b-archived" style="font-size:10.5px;">AGY 总管: ✓ 已登录 · 待命自动拉起</span>`
               : `<span class="badge b-blocked" style="font-size:10.5px;">AGY 总管: ⚠ ${esc(dg.commander_state)}</span>`)));
-      const cdxPill = (h.exec_mode === "agy_only" || h.is_local)
+      const cdxPill = h.exec_mode === "agy_claude"
+        ? (h.metrics?.tools?.claude
+          ? `<span class="badge b-archived" style="font-size:10.5px;">Claude Code: ✓ 已安装</span>`
+          : `<span class="badge b-blocked" style="font-size:10.5px;">Claude Code: ✗ 未找到</span>`)
+        : (h.exec_mode === "agy_only" || h.is_local)
         ? `<span class="badge b-archived" style="font-size:10.5px;">⚡ 单 AGY 独立执行（无需 Codex）</span>`
         : (!dg.codex_installed
           ? `<span class="badge b-blocked" style="font-size:10.5px;">Codex: ✗ 未安装</span>`
@@ -6614,7 +6901,7 @@ function renderFleet(force = false) {
             ${stBadge}
             ${execModeBadgeHtml(h.exec_mode || (h.is_local ? "agy_only" : "agy_codex"))}
             ${h.host_mode === "cluster" ? `<span class="badge b-domain">🌐 集群入口</span>` : `<span class="badge b-archived">单机</span>`}
-            ${h.is_local ? `<span class="badge b-blocked" title="${esc(h.local_warning || '轻量本机性能有限，勿跑重活')}">⚠️ 轻量本机</span>` : ""}
+            ${h.is_local ? (h.local_warning ? `<span class="badge b-blocked" title="${esc(h.local_warning)}">⚠️ 轻量本机</span>` : `<span class="badge b-archived">本机</span>`) : ""}
             ${h.gpu ? `<span class="badge b-ns" style="background:#3E848C;">GPU</span>` : ""}
           </div>
           <div style="font-size:12px; color:var(--text-subtle); margin-top:3px; overflow-wrap:anywhere;">
@@ -7082,8 +7369,8 @@ function openHostCfgModal(hostId = null) {
   const emSel = document.getElementById("hcfg-exec-mode");
   if (emSel) {
     const isLoc = Boolean(h?.is_local || hostId === "OpenLens-Local");
-    emSel.value = isLoc ? "agy_only" : (h?.exec_mode || "agy_codex");
-    emSel.disabled = true; // Enforced: only Local control host uses agy_only; remote hosts use agy_codex
+    emSel.value = h?.exec_mode || (isLoc ? "agy_claude" : "agy_codex");
+    emSel.disabled = false;
   }
   document.getElementById("hcfg-cluster-env").value = h?.cluster_env_path || "";
   document.getElementById("hcfg-cluster-user").value = h?.cluster_ssh_user || "";
@@ -7103,7 +7390,7 @@ async function saveHostCfg() {
   const enabled = document.getElementById("hcfg-enabled").checked;
   const host_mode = document.getElementById("hcfg-mode")?.value || "single";
   const isLoc = ["local", "localhost", "127.0.0.1"].includes(ssh_target.toLowerCase()) || id === "OpenLens-Local";
-  const exec_mode = isLoc ? "agy_only" : "agy_codex";
+  const exec_mode = document.getElementById("hcfg-exec-mode")?.value || (isLoc ? "agy_claude" : "agy_codex");
   const cluster_env_path = (document.getElementById("hcfg-cluster-env")?.value || "").trim();
   const cluster_ssh_user = (document.getElementById("hcfg-cluster-user")?.value || "").trim();
   const cluster_nodes = (document.getElementById("hcfg-cluster-nodes")?.value || "").trim();
@@ -7396,7 +7683,7 @@ function renderTranscriptBodyHtml(t) {
   }
   const agyConvs = d.agy_conversations || [];
   const cdxSessions = d.codex_sessions || [];
-  const isAgyOnly = (t.exec_mode || d.exec_mode) === "agy_only";
+  const isAgyOnly = (t.exec_mode || d.exec_mode) !== "agy_codex"; // no Codex transcripts
   const curTab = (isAgyOnly && !cdxSessions.length) ? "agy" : (state.activeTranscriptTab || "agy");
   const agyConv = agyConvs[0] || null;
   const cdxIdx = Math.min(Math.max(0, state.activeCodexSessIdx || 0), Math.max(0, cdxSessions.length - 1));
@@ -7455,7 +7742,9 @@ function renderTranscriptBodyHtml(t) {
     if (!cdxSessions.length) {
       streamHtml = `<div style="padding:14px 8px; color:var(--text-subtle); font-size:12.5px;">
         ${isAgyOnly
-          ? "当前任务为「⚡ 单 AGY 模式」，由 AGY 总管直接独立执行，不产生 Codex 会话记录。"
+          ? ((t.exec_mode || d.exec_mode) === "agy_claude"
+            ? "当前任务由 AGY 总管派 Claude Code 执行；Claude Code 会话请在「会话」页打开查看。"
+            : "当前任务为「⚡ 单 AGY 模式」，由 AGY 总管直接独立执行，不产生 Codex 会话记录。")
           : "暂未匹配到与该任务或项目目录关联的 Codex 会话记录（可能尚未调遣 Codex 或由 AGY 直接答复）。"}
       </div>`;
     } else {
@@ -7482,7 +7771,7 @@ function renderTranscriptBodyHtml(t) {
         <button type="button" class="seg-btn ${curTab === "agy" ? "active" : ""}" data-tr-tab="agy">⚡ AGY 总管对话 (${agyConv ? agyConv.turns.length : 0})</button>
         ${(!isAgyOnly || cdxSessions.length > 0)
           ? `<button type="button" class="seg-btn ${curTab === "codex" ? "active" : ""}" data-tr-tab="codex">🤖 Codex 执行对话 (${cdxSessions.length}会话)</button>`
-          : `<span style="padding:3px 8px; font-size:11px; color:var(--text-subtle);">⚡ 单 AGY 模式（无 Codex）</span>`}
+          : `<span style="padding:3px 8px; font-size:11px; color:var(--text-subtle);">${(t.exec_mode || d.exec_mode) === "agy_claude" ? "🧑‍💻 Claude Code 执行（见「会话」页）" : "⚡ 单 AGY 模式（无 Codex）"}</span>`}
       </div>
       <div class="row-wrap" style="gap:6px;">
         ${d.duration_ms ? `<span style="font-size:11px; color:var(--text-subtle); font-family:var(--mono);">${esc(d.host_id)} · ${d.duration_ms}ms</span>` : ""}
@@ -8340,12 +8629,12 @@ function populateQuestionProjects(hostId, preferredPath = "") {
   const h = hosts.find((x) => x.id === hostId);
   const isLocalHost = Boolean(h?.is_local || hostId === "OpenLens-Local");
   if (emSel) {
-    emSel.value = isLocalHost ? "agy_only" : "agy_codex";
-    emSel.disabled = true;
-    emSel.title = "仅 Local 中控机使用单 AGY 模式；远端算力节点统一使用 AGY 指挥 Codex 模式";
+    emSel.value = isLocalHost ? (h?.exec_mode === "agy_only" ? "agy_only" : "agy_claude") : (h?.exec_mode || "agy_codex");
+    emSel.disabled = false;
+    emSel.title = "本机默认由 AGY 研发总管指挥 Claude Code；远端算力节点默认 AGY 指挥 Codex";
   }
   if (warnBox) {
-    if (isLocalHost) {
+    if (isLocalHost && h?.local_warning) {
       warnBox.style.display = "block";
       warnBox.innerHTML = `<strong>⚠️ 轻量本机性能提示（⚡ 单 AGY 模式）：</strong>${esc(h?.local_warning || "当前为 OpenLens 轻量中控本机（2 vCPU / 1.6 GiB 内存），性能有限，仅适合修改本平台代码、Git 同步与轻量维护；请勿执行训练、编译或大数据等重活（重活请切换至 Fleet-Root 等算力服务器）。")}`;
     } else {
@@ -8357,7 +8646,9 @@ function populateQuestionProjects(hostId, preferredPath = "") {
     if (h?.ai) {
       const am = h.ai.agy?.current_model || "默认";
       if (isLocalHost) {
-        hint.innerHTML = `当前模式：<strong>⚡ 单 AGY 独立模式</strong> ｜ AGY 总管模型 <strong>${esc(am)}</strong>（本机不调用 Codex）`;
+        hint.innerHTML = h?.exec_mode === "agy_only"
+          ? `当前模式：<strong>⚡ 单 AGY 独立模式</strong> ｜ AGY 总管模型 <strong>${esc(am)}</strong>（不调用 Codex）`
+          : `当前模式：<strong>🧑‍💻 AGY 指挥 Claude Code</strong> ｜ 研发总管 AGY <strong>${esc(am)}</strong>，代码交给 Claude Code 会话执行`;
       } else {
         const cm = h.ai.codex?.current_model || "默认";
         const ce = h.ai.codex?.current_effort || "";
@@ -8688,6 +8979,7 @@ function connectSSE() {
     });
     es.addEventListener("refresh", () => {
       scheduleOverviewRefresh();
+      if (state.view === "sessions") fetchSessions(false);
     });
     es.addEventListener("network", (e) => {
       try {
@@ -9276,7 +9568,7 @@ document.getElementById("btn-submit-question").addEventListener("click", async (
   const ns = document.getElementById("q-ns").value;
   const host = (document.getElementById("q-host")?.value || "").trim();
   const workdir = (document.getElementById("q-project-select")?.value || "").trim();
-  const exec_mode = (document.getElementById("q-exec-mode")?.value || (host === "OpenLens-Local" ? "agy_only" : "agy_codex")).trim();
+  const exec_mode = (document.getElementById("q-exec-mode")?.value || (host === "OpenLens-Local" ? "agy_claude" : "agy_codex")).trim();
   const domain = document.getElementById("q-domain").value.trim() || (host ? `${host} 总管` : "顶层总管");
   const priority = Number(document.getElementById("q-priority").value || 2);
   const body = document.getElementById("q-body").value.trim();
@@ -10462,6 +10754,10 @@ document.getElementById("btn-detail-delete")?.addEventListener("click", (e) => {
 
 document.getElementById("btn-desktop-notify")?.addEventListener("click", toggleDesktopNotify);
 applyDesktopNotify(state.desktopNotify);
+if (!document.querySelector(`.view-tab[data-view="${state.view}"]`)) state.view = "sessions";
+document.querySelectorAll(".view-tab").forEach((x) => x.classList.toggle("active", x.dataset.view === state.view));
+renderCurrentView(true);
+if (state.view === "sessions") fetchSessions(true);
 fetchOverview(true);
 connectSSE();
 setInterval(() => fetchOverview(false), 5000);

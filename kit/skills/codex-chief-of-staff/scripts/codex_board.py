@@ -182,6 +182,8 @@ def inspect_tmux():
 
         if cmd == "codex" or "codex" in name.lower():
             info["kind"] = "codex"
+        elif cmd == "claude" or name.lower().startswith("claude"):
+            info["kind"] = "claude"
         elif cmd == "agy" or "agy" in name.lower():
             info["kind"] = "agy"
         elif "dsh" in name.lower():
@@ -201,9 +203,22 @@ def inspect_tmux():
                 info["tui_model"] = m_m2.group(1).strip()
 
         footer_joined = "\n".join(lines[-45:])
+        if info["kind"] == "claude":
+            # Claude Code draws in the normal screen, so stale prompts linger in scrollback.
+            # Judge its state from the visible screen only.
+            try:
+                visible = subprocess.check_output([TMUX_BIN, "capture-pane", "-p", "-t", name], text=True,
+                                                  errors="replace", stderr=subprocess.DEVNULL)
+                footer_joined = "\n".join(l.strip() for l in visible.splitlines() if l.strip())
+            except Exception:
+                pass
         m_work = re.findall(r"•\s*(?:Working|Compacting context|Thinking|Running)\s*\(([^)]+)\)", footer_joined)
         m_worked = re.findall(r"Worked for\s+([^\n•]+?)(?:\s*•\s*([A-Za-z0-9: ]+))?(?:\n|$)", joined)
-        if m_work:
+        if info["kind"] == "claude" and ("trust this folder" in footer_joined or "Do you trust" in footer_joined):
+            info["state"] = "Waiting (trust folder)"
+        elif info["kind"] == "claude" and re.search(r"(?m)^\s*❯\s*\d*\.?\s*(Yes|No)\b|Do you want to", footer_joined):
+            info["state"] = "Waiting (choice)"
+        elif m_work:
             info["state"] = f"Working ({m_work[-1].split('•')[0].strip()})"
         elif "esc to interrupt" in footer_joined:
             info["state"] = "Working (active)"
@@ -212,7 +227,7 @@ def inspect_tmux():
             when = when.strip()
             info["state"] = f"Idle (last {dur.strip()}" + (f" @ {when})" if when else ")")
         else:
-            info["state"] = "Active" if info["kind"] != "codex" else "Idle"
+            info["state"] = "Idle" if info["kind"] in ("codex", "claude") else "Active"
 
         info["goal_flag"] = "Goal active" in joined or "Goal ac" in joined
 
