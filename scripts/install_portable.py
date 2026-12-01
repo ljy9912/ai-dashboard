@@ -97,7 +97,14 @@ def main():
         install(dst, source.read_bytes(), mode)
     config_text = (f"CC_HOME={shlex.quote(str(ROOT))}\nCC_PORT={opts.port}\n"
                    f"CC_PYTHON={shlex.quote(sys.executable)}\n")
-    install(CONFIG / "command-center.env", config_text.encode(), 0o600)
+    # Keep settings the owner added (CC_AGY_ARGS, CC_COMMANDER_CWD, ...); only refresh the managed keys.
+    env_path = CONFIG / "command-center.env"
+    if env_path.is_file():
+        managed = re.compile(r"^\s*(?:export\s+)?(CC_HOME|CC_PORT|CC_PYTHON)=")
+        extra = [line for line in env_path.read_text().splitlines() if line.strip() and not managed.match(line)]
+        if extra:
+            config_text += "\n".join(extra) + "\n"
+    install(env_path, config_text.encode(), 0o600)
     if wire:
         cfg = Path.home() / ".codex/config.toml"
         original = cfg.read_text() if cfg.exists() else ""

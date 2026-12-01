@@ -84,6 +84,8 @@ def spawn(kind: str, *, name: str = "", cwd: str = "", prompt: str = "", resume:
         raise ValueError("目前只支持续接 Claude Code 对话")
 
     args = [str(_script(kind))]
+    if kind == "claude":
+        args.append("--plain")  # Opened by the owner directly, not a commander's worker.
     if resume:
         args += ["--resume", resume]
     args += [name, str(directory)]
@@ -102,6 +104,12 @@ def kill(name: str) -> None:
     proc = _tmux("kill-session", "-t", "=" + name)
     if proc.returncode != 0:
         raise ValueError(proc.stderr.strip() or f"找不到会话 {name}")
+    forget_claude_state(name)
+
+
+def forget_claude_state(name: str) -> None:
+    if SESSION_RE.fullmatch(name or ""):
+        (ROOT / "data" / "claude_state" / f"{name}.json").unlink(missing_ok=True)
 
 
 def _env() -> dict[str, str]:

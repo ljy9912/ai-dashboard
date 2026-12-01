@@ -348,8 +348,18 @@ if os.path.isfile(cc_env_file):
         pass
 
 agy_installed = bool(out["tools"].get("agy"))
+def _agy_cli_signed_in(home):
+    # Linux builds keep the OAuth token in the system keyring; the CLI log of the latest run records the sign-in.
+    try:
+        with open(os.path.join(home, ".gemini/antigravity-cli/cli.log"), "rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 524288))
+            tail = stream.read()
+    except OSError:
+        return False
+    return b"authenticated successfully" in tail or b"authenticated via keyring" in tail
+
 agy_token_p = os.path.join(home_dir, ".gemini/antigravity-cli/antigravity-oauth-token")
-agy_logged_in = os.path.isfile(agy_token_p) and os.path.getsize(agy_token_p) > 10
+agy_logged_in = (os.path.isfile(agy_token_p) and os.path.getsize(agy_token_p) > 10) or _agy_cli_signed_in(home_dir)
 
 codex_installed = bool(out["tools"].get("codex"))
 codex_auth_p = os.path.join(home_dir, ".codex/auth.json")
@@ -1932,8 +1942,18 @@ default_sess = "Aagy_fleet" if host_id == "Fleet-Root" else ("Aagy_openlens" if 
 sess = cc_env.get("CC_COMMANDER_SESSION") or default_sess
 launcher = os.path.join(home, ".gemini/config/bin/launch_commander.sh")
 agy_bin = shutil.which("agy", path=env["PATH"])
+def _agy_cli_signed_in(home):
+    # Linux builds keep the OAuth token in the system keyring; the CLI log of the latest run records the sign-in.
+    try:
+        with open(os.path.join(home, ".gemini/antigravity-cli/cli.log"), "rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 524288))
+            tail = stream.read()
+    except OSError:
+        return False
+    return b"authenticated successfully" in tail or b"authenticated via keyring" in tail
+
 token_p = os.path.join(home, ".gemini/antigravity-cli/antigravity-oauth-token")
-agy_logged_in = os.path.isfile(token_p) and os.path.getsize(token_p) > 10
+agy_logged_in = (os.path.isfile(token_p) and os.path.getsize(token_p) > 10) or _agy_cli_signed_in(home)
 codex_bin = shutil.which("codex", path=env["PATH"])
 codex_auth = os.path.join(home, ".codex/auth.json")
 codex_logged_in = os.path.isfile(codex_auth) and os.path.getsize(codex_auth) > 10

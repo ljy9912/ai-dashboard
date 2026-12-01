@@ -6193,7 +6193,7 @@ function openNewSessionModal(kind) {
   document.getElementById("sn-kind").value = kind;
   document.getElementById("sn-title").textContent = isWriter ? "新建写作会话（AGY）" : "新建 Claude Code 会话";
   document.getElementById("sn-hint").textContent = isWriter
-    ? "直接和 AGY 对话的会话，适合改文章。AGY 走 7890 代理。"
+    ? "AGY 写作搭档：直接和你对话，按你的写作 skill（academic-paper-writing 等）改文章，不接任务看板。AGY 走 7890 代理。"
     : "直接和 Claude Code 对话的会话。需要研发总管统筹验收的活，请在任务看板派给研发总管。";
   document.getElementById("sn-prompt-label").textContent = isWriter ? "开场说明（可选）" : "第一条消息（可选）";
   document.getElementById("sn-name").value = "";

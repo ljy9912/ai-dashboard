@@ -295,6 +295,7 @@ class CodexEventBridge(threading.Thread):
             except (OSError, subprocess.SubprocessError):
                 continue
             tail = self.prev_claude.pop(name)
+            sessions.forget_claude_state(name)
             binding = bindings.get(name)
             if binding:
                 self._publish(name, binding, "claude_gone", tail)

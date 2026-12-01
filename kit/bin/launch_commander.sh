@@ -22,6 +22,9 @@ OWNER="${CC_OWNER_ID:-dev-commander}"
 HOST_ID="${CC_HOST_ID:-OpenLens-Local}"
 WORKDIR="${CC_COMMANDER_CWD:-$HOME}"
 [ -d "$WORKDIR" ] || WORKDIR="$HOME"
+# The commander's system prompt lives in an agy custom agent named after the owner;
+# without one, fall back to the generic L2 handbook passed in the first message.
+AGENT_MD="$cfg_dir/agents/$OWNER/agent.md"
 GUIDE="$cfg_dir/roles/$OWNER.md"
 [ -f "$GUIDE" ] || GUIDE="$cfg_dir/roles/l2-commander.md"
 
@@ -54,12 +57,17 @@ if [ "$INLINE" = "1" ]; then
     AGY_ARGS=(${CC_AGY_ARGS:-})
     [ -n "${CC_AGY_MODEL:-}" ] && AGY_ARGS+=(--model "$CC_AGY_MODEL")
     [ -d "$cfg_dir" ] && [ "$cfg_dir" != "$WORKDIR" ] && AGY_ARGS+=(--add-dir "$cfg_dir")
+    [ -f "$AGENT_MD" ] && AGY_ARGS+=(--agent "$OWNER")
     if [ -n "$RESUME_ID" ]; then
         exec "$AGY_BIN" "${AGY_ARGS[@]}" -r "$RESUME_ID"
     elif [ "$CONTINUE_LAST" = "1" ]; then
         exec "$AGY_BIN" "${AGY_ARGS[@]}" -c
     fi
-    PROMPT="你是 $HOST_ID 的本机研发总管 $OWNER。先读取 $GUIDE，再运行 cc wakeup $OWNER 检查名下任务、收件箱和事件总线并处理签收。写代码、修缺陷、跑测试交给 Claude Code 会话执行，用法见 $cfg_dir/skills/claude-code-worker/SKILL.md。待命时只保留一个阻塞式 cc watch --owner $OWNER --json。"
+    if [ -f "$AGENT_MD" ]; then
+        PROMPT="开始接班：运行 cc wakeup $OWNER，处理名下未读的收件箱和事件并签收，然后用 cc watch --owner $OWNER --json 待命。"
+    else
+        PROMPT="你是 $HOST_ID 的本机研发总管 $OWNER。先读取 $GUIDE，再运行 cc wakeup $OWNER 检查名下任务、收件箱和事件总线并处理签收。写代码、修缺陷、跑测试交给 Claude Code 会话执行，用法见 $cfg_dir/skills/claude-code-worker/SKILL.md。待命时只保留一个阻塞式 cc watch --owner $OWNER --json。"
+    fi
     exec "$AGY_BIN" "${AGY_ARGS[@]}" -i "$PROMPT"
 fi
 

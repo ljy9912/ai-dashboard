@@ -1,27 +1,46 @@
 #!/usr/bin/env python3
-"""Claude Code Stop hook -> claude_done event on the command-center bus.
+"""Claude Code hooks for sessions started by claude_spawn.sh (injected via `claude --settings`).
 
-claude_spawn.sh injects this per session via `claude --settings`. It only acts when the
-tmux session running Claude is bound to a task or commander (cc task upsert --session);
-everything else (e.g. Claude in an editor) is ignored. Fail-open and silent: it never
+UserPromptSubmit  records the session as working (data/claude_state/<tmux session>.json).
+Stop              records it as idle and, when the tmux session is bound to a task or commander
+                  (cc task upsert --session), pushes a claude_done event with Claude's final reply.
+
+Sessions outside tmux (e.g. Claude in an editor) are ignored. Fail-open and silent: it never
 prints to stdout and always exits 0, so it cannot block or alter Claude's turn.
 """
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
+from pathlib import Path
 
 MAX_MESSAGE = 4000
+STATE_DIR = Path(__file__).resolve().parents[1] / "data" / "claude_state"
+SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 TMUX = shutil.which("tmux", path="/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", os.defpath)) or "tmux"
 
 
 def tmux(*args: str) -> str:
     return subprocess.check_output([TMUX, *args], text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=2)
+
+
+def write_state(session: str, state: str, event: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_DIR / f".{session}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps({
+        "state": state,
+        "at": int(time.time()),
+        "claude_session_id": event.get("session_id") or "",
+        "cwd": event.get("cwd") or "",
+    }))
+    os.replace(tmp, STATE_DIR / f"{session}.json")
 
 
 def last_assistant_text(event: dict) -> str:
@@ -53,19 +72,9 @@ def last_assistant_text(event: dict) -> str:
     return ""
 
 
-def notify() -> None:
-    pane = os.environ.get("TMUX_PANE")
-    if not pane:
-        return
-    event = json.load(sys.stdin)
-    if event.get("hook_event_name") != "Stop" or event.get("stop_hook_active"):
-        return
-
+def push_done(session: str, pane: str, event: dict) -> None:
     import db
 
-    session = tmux("display-message", "-p", "-t", pane, "#S").strip()
-    if not session:
-        return
     uri = db.get_db_path().resolve().as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=1.0)) as conn:
         conn.row_factory = sqlite3.Row
@@ -102,11 +111,33 @@ def notify() -> None:
         )
 
 
+def main() -> None:
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        return
+    event = json.load(sys.stdin)
+    hook = event.get("hook_event_name")
+    if hook not in ("UserPromptSubmit", "Stop"):
+        return
+    session = tmux("display-message", "-p", "-t", pane, "#S").strip()
+    if not SESSION_RE.fullmatch(session):
+        return
+    if hook == "UserPromptSubmit":
+        write_state(session, "working", event)
+        return
+    try:
+        write_state(session, "idle", event)
+    except OSError:
+        pass  # State is a display nicety; the completion event matters more.
+    if not event.get("stop_hook_active"):
+        push_done(session, pane, event)
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGALRM, lambda *_: os._exit(0))
     signal.alarm(5)
     try:
-        notify()
+        main()
     except Exception:
         pass
     os._exit(0)

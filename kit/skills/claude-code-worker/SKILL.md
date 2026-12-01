@@ -15,7 +15,7 @@ cc task upsert --id APP-1 --owner dev-commander --session claude-app1
 "$tools/claude_spawn.sh" claude-app1 /path/to/project "任务 APP-1：……验收：……完成后用一段话汇报改了哪些文件、测试结果和遗留问题"
 ```
 
-会话名用 `claude-` 开头，一个任务一个会话。拉起后 Claude 会自己工作，回合结束时你会在 `cc watch` 收到 `claude_done` 事件：`summary` 是它最终回复的开头，`payload.message` 是完整回复。
+会话名用 `claude-` 开头，一个任务一个会话。`claude_spawn.sh` 会给 Claude 追加一段工人须知（`worker-prompt.md`：最后一条消息即交付汇报、不越界、不提交 git、需要决定时写进汇报后停下），所以第一条消息只需写任务本身。拉起后 Claude 会自己工作，回合结束时你会在 `cc watch` 收到 `claude_done` 事件：`summary` 是它最终回复的开头，`payload.message` 是完整回复。
 
 ## 目录信任
 

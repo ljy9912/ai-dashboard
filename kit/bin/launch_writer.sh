@@ -24,6 +24,11 @@ if tmux has-session -t "=$session" 2>/dev/null; then
 fi
 
 args=()
+# 写作搭档的系统提示在 ~/.gemini/config/agents/writer/agent.md；CC_WRITER_AGENT 设为空则用 agy 默认 agent。
+agent="${CC_WRITER_AGENT-writer}"
+if [ -n "$agent" ] && [ -f "$HOME/.gemini/config/agents/$agent/agent.md" ]; then
+    args+=(--agent "$agent")
+fi
 if [ -n "${CC_WRITER_AGY_ARGS:-}" ]; then
     # shellcheck disable=SC2206
     extra=(${CC_WRITER_AGY_ARGS})

@@ -8,10 +8,11 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 usage() {
     cat >&2 <<'EOF'
-用法: claude_spawn.sh [--resume 对话ID | --continue] SESSION 项目目录 [任务说明]
+用法: claude_spawn.sh [--plain] [--resume 对话ID | --continue] SESSION 项目目录 [任务说明]
   SESSION    tmux 会话名（字母、数字、连字符、下划线），建议以 claude- 开头
   --resume   续接已有的 Claude Code 对话（ID 见 ~/.claude/projects/*/<ID>.jsonl）
   --continue 续接该目录最近一次对话
+  --plain    不追加工人须知（机主直接使用的会话）；默认追加 ../worker-prompt.md
 环境变量 CC_CLAUDE_ARGS 可追加 claude 参数，例如 "--model opus --permission-mode acceptEdits"。
 EOF
     exit 2
@@ -19,8 +20,10 @@ EOF
 
 resume=""
 continue_last=0
+plain=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --plain) plain=1; shift ;;
         --resume|-r) [ "$#" -ge 2 ] || usage; resume=$2; shift 2 ;;
         --continue|-c) continue_last=1; shift ;;
         -h|--help) usage ;;
@@ -59,10 +62,16 @@ fi
 hook="${CC_HOME:-}/scripts/claude_hook_notify.py"
 if [ -n "${CC_HOME:-}" ] && [ -f "$hook" ]; then
     hook_cmd="$(printf '%q %q' "${CC_PYTHON:-python3}" "$hook")"
-    settings=$(python3 -c 'import json, sys; print(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": sys.argv[1], "timeout": 10}]}]}}))' "$hook_cmd")
+    # UserPromptSubmit/Stop keep data/claude_state/<session>.json current; Stop also sends claude_done.
+    settings=$(python3 -c 'import json, sys; h = [{"hooks": [{"type": "command", "command": sys.argv[1], "timeout": 10}]}]; print(json.dumps({"hooks": {"UserPromptSubmit": h, "Stop": h}}))' "$hook_cmd")
     args+=(--settings "$settings")
+    rm -f "$CC_HOME/data/claude_state/$session.json"
 else
     echo "提示: 未找到看板的 claude_hook_notify.py（CC_HOME 未配置），会话不会推送完成通知" >&2
+fi
+worker_prompt="$(cd "$(dirname "$0")/.." && pwd)/worker-prompt.md"
+if [ "$plain" = "0" ] && [ -f "$worker_prompt" ]; then
+    args+=(--append-system-prompt "$(cat "$worker_prompt")")
 fi
 if [ -n "${CC_CLAUDE_ARGS:-}" ]; then
     # shellcheck disable=SC2206

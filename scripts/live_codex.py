@@ -56,6 +56,17 @@ def _norm_ts_sec(ts: Any) -> int:
         return 0
 
 
+CLAUDE_STATE_DIR = Path(__file__).resolve().parents[1] / "data" / "claude_state"
+
+
+def claude_hook_state(session: str) -> str:
+    """working / idle as last recorded by claude_hook_notify.py, or "" when unknown."""
+    try:
+        return str(json.loads((CLAUDE_STATE_DIR / f"{session}.json").read_text()).get("state") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def collect_live_codex() -> list[dict[str, Any]]:
     """Return structured list of active tmux sessions enriched with Codex SQLite ground truth."""
     mod = _load_board_module()
@@ -75,6 +86,11 @@ def collect_live_codex() -> list[dict[str, Any]]:
         kind = "agy" if native_agy else raw.get("kind", "other")
         state_detail = raw.get("state", "Idle")
         is_working = state_detail.startswith("Working")
+        if kind == "claude" and not is_working and not state_detail.startswith("Waiting"):
+            # The screen misses activity when the view is scrolled or in fullscreen mode; the hooks don't.
+            if claude_hook_state(sname) == "working":
+                is_working = True
+                state_detail = "Working (hook)"
         if is_working:
             state_short = "Working"
         elif kind == "claude" and state_detail.startswith("Waiting"):
