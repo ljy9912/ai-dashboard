@@ -47,7 +47,7 @@ tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, 
 
 1. 到项目目录看 `git status` 和 `git diff`，确认改动在范围内、没有误删。
 2. 亲自运行验收命令，看到结果。
-3. 通过：`cc task log` 写下证据（改了什么、验证命令和结果），更新任务状态，向机主简要汇报。
+3. 通过：把给机主的完整结论写成 Markdown 文件，存进任务卡：`cc task upsert --id <任务ID> --summary "<一句话结论>" --detail-file <报告.md>`。机主在看板上点"查看汇报"看到的就是它，所以要写全：结论、依据（文件和行号、命令和结果）、建议的下一步。再用 `cc task log` 记一条里程碑，更新任务状态。不要只在终端里汇报，机主看的是看板。
 4. 不通过：用 `claude_msg.py <会话> -m "..."` 在同一会话里说明问题、要求修改，再等下一个 `claude_done`。同一问题来回三轮还没解决，就停下来向机主汇报现状和你的判断。
 
 收到 `claude_gone`：先确认文件和任务状态；任务没完成就用 `claude_spawn.sh --resume` 续接原对话，或在任务卡上说明情况。
