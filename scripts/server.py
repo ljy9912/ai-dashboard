@@ -879,7 +879,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/ws/terminal":
-                host_id = (qs.get("host", ["Fleet-Root"])[0] or "Fleet-Root").strip()
+                host_id = (qs.get("host", [ssh_fleet.LOCAL_HOST_ID])[0] or ssh_fleet.LOCAL_HOST_ID).strip()
                 tmux_sess = (qs.get("tmux", [""])[0] or "").strip()
                 cwd = (qs.get("cwd", [""])[0] or "").strip()
                 init_cmd = (qs.get("cmd", [""])[0] or "").strip()
@@ -1204,7 +1204,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                     finally:
                         conn.close()
                     if not host_id:
-                        # Fallback to first online or configured host (typically Fleet-Root)
+                        # Fallback to the first configured host (normally this machine)
                         hosts_cfg = ssh_fleet.load_hosts()
                         host_id = hosts_cfg[0]["id"] if hosts_cfg else ""
                     if not host_id:

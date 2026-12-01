@@ -4,7 +4,7 @@
 #   launch_commander.sh --inline     在当前终端里运行（看板网页终端用）
 #   launch_commander.sh --resume ID  续接 AGY 对话；--continue 续接最近一次
 # 可在 ~/.gemini/config/command-center.env 覆盖：
-#   CC_COMMANDER_SESSION（默认 Aagy_openlens）、CC_OWNER_ID（默认 dev-commander）、
+#   CC_COMMANDER_SESSION（默认 Aagy_dev）、CC_OWNER_ID（默认 dev-commander）、
 #   CC_COMMANDER_CWD（默认 $HOME）、CC_AGY_MODEL、
 #   CC_AGY_ARGS（默认为空：agy 执行操作前会在终端里征求同意）。要让总管无人值守地工作，
 #   由机主自行决定设为 "--mode auto" 或 "--dangerously-skip-permissions"。
@@ -17,9 +17,9 @@ if [ -r "$cfg_dir/command-center.env" ]; then
     set +a
 fi
 
-SESSION="${CC_COMMANDER_SESSION:-Aagy_openlens}"
+SESSION="${CC_COMMANDER_SESSION:-Aagy_dev}"
 OWNER="${CC_OWNER_ID:-dev-commander}"
-HOST_ID="${CC_HOST_ID:-OpenLens-Local}"
+HOST_ID="${CC_HOST_ID:-local}"
 WORKDIR="${CC_COMMANDER_CWD:-$HOME}"
 [ -d "$WORKDIR" ] || WORKDIR="$HOME"
 # The commander's system prompt lives in an agy custom agent named after the owner;

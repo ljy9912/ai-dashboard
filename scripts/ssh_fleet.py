@@ -34,10 +34,9 @@ ALLOWED_SPECIAL_KEYS = {"Enter", "Tab", "Escape", "C-c", "C-d", "C-z", "Up", "Do
 
 SSH_BIN = shutil.which("ssh") or "/usr/bin/ssh"
 
-DEFAULT_LOCAL_WARNING = (
-    "当前为 OpenLens 轻量中控本机（2 vCPU / 1.6 GiB 内存），性能有限，"
-    "仅适合修改本平台代码、Git 同步、轻量脚本与看板维护；请勿在本机执行训练、编译或大数据等重活（重活请选 Fleet-Root 等算力节点）。"
-)
+# Optional caution shown on a local host card; set "local_warning" per host in data/hosts.json.
+DEFAULT_LOCAL_WARNING = ""
+LOCAL_HOST_ID = "local"
 
 
 def is_local_target(ssh_target: str | None) -> bool:
@@ -46,54 +45,17 @@ def is_local_target(ssh_target: str | None) -> bool:
 
 DEFAULT_HOSTS: list[dict[str, Any]] = [
     {
-        "id": "Fleet-Root",
-        "name": "Fleet-Root",
-        "ssh_target": "Fleet-Root",
-        "role": "H20 集群入口与主力调度节点 (101.47.22.140)",
-        "gpu": True,
-        "enabled": True,
-        "exec_mode": "agy_codex",
-        "host_mode": "cluster",
-        "cluster_env_path": "/data/workspace/chengyuxiao/Full-Duplex-Interaction-Agent-/.env",
-        "cluster_nodes": "",
-        "cluster_ssh_user": "",
-        "default_cwd": "/data/workspace/chengyuxiao",
-        "scan_roots": ["/data/workspace/chengyuxiao", "~"],
-    },
-    {
-        "id": "A100x4",
-        "name": "A100x4",
-        "ssh_target": "A100x4",
-        "role": "4×A100 训练与算力节点",
-        "gpu": True,
-        "enabled": True,
-        "exec_mode": "agy_codex",
-        "default_cwd": "~",
-        "scan_roots": ["~"],
-    },
-    {
-        "id": "A100-40G",
-        "name": "A100-40G",
-        "ssh_target": "A100-40G",
-        "role": "A100-40G 实验与推理节点",
-        "gpu": True,
-        "enabled": True,
-        "exec_mode": "agy_codex",
-        "default_cwd": "~",
-        "scan_roots": ["~"],
-    },
-    {
-        "id": "OpenLens-Local",
-        "name": "OpenLens-Local (中控本机)",
+        "id": LOCAL_HOST_ID,
+        "name": "本机工作站",
         "ssh_target": "local",
-        "role": "轻量中控本机 · 单 AGY 模式 · 仅用于平台自改、Git 更新与轻量维护（勿跑重活）",
+        "role": "本机工作站 · AGY 研发总管指挥 Claude Code；写作会话直接与 AGY 协作",
         "gpu": False,
         "enabled": True,
         "is_local": True,
-        "exec_mode": "agy_only",
-        "local_warning": DEFAULT_LOCAL_WARNING,
-        "default_cwd": str(BASE_DIR),
-        "scan_roots": [str(BASE_DIR.parent)],
+        "exec_mode": "agy_claude",
+        "local_warning": "",
+        "default_cwd": "~",
+        "scan_roots": [str(Path.home())],
     },
 ]
 
@@ -368,7 +330,7 @@ codex_logged_in = (os.path.isfile(codex_auth_p) and os.path.getsize(codex_auth_p
 launcher_p = os.path.join(home_dir, ".gemini/config/bin/launch_commander.sh")
 launcher_exists = os.path.isfile(launcher_p) and os.access(launcher_p, os.X_OK)
 hid = str(probe_cfg.get("id") or "")
-default_sess = "Aagy_fleet" if hid == "Fleet-Root" else ("Aagy_openlens" if hid == "OpenLens-Local" else f"Aagy_{re.sub(r'[^a-z0-9]', '_', hid.lower())}")
+default_sess = "Aagy_dev" if hid == "local" else f"Aagy_{re.sub(r'[^a-z0-9]', '_', hid.lower())}"
 cmdr_session = cc_env_map.get("CC_COMMANDER_SESSION") or default_sess
 
 matched_sess = None
@@ -448,7 +410,7 @@ if launcher_exists:
             "action": "restart_cmdr",
         })
 
-exec_mode_cfg = str(probe_cfg.get("exec_mode") or ("agy_only" if hid == "OpenLens-Local" else "agy_codex"))
+exec_mode_cfg = str(probe_cfg.get("exec_mode") or ("agy_claude" if hid == "local" else "agy_codex"))
 if exec_mode_cfg == "agy_codex":
     if launcher_exists and not codex_installed:
         issues.append({
@@ -708,9 +670,9 @@ def _normalize_host_entry(raw: dict[str, Any]) -> dict[str, Any]:
         exec_mode = raw_exec_mode if raw_exec_mode in ("agy_only", "agy_claude") else "agy_only"
     else:
         exec_mode = raw_exec_mode if raw_exec_mode in ("agy_codex", "agy_only", "agy_claude") else "agy_codex"
-    raw_mode = str(raw.get("host_mode") or ("cluster" if hid == "Fleet-Root" and "host_mode" not in raw else "single")).strip().lower()
+    raw_mode = str(raw.get("host_mode") or "single").strip().lower()
     host_mode = "cluster" if raw_mode == "cluster" else "single"
-    default_env_p = "/data/workspace/chengyuxiao/Full-Duplex-Interaction-Agent-/.env" if hid == "Fleet-Root" and "cluster_env_path" not in raw else ""
+    default_env_p = ""
     return {
         "id": hid,
         "name": str(raw.get("name") or hid).strip() or hid,
@@ -1938,7 +1900,7 @@ if os.path.isfile(env_f):
                 k = k[7:].strip()
             cc_env[k] = v.strip().strip('"').strip("'")
 
-default_sess = "Aagy_fleet" if host_id == "Fleet-Root" else ("Aagy_openlens" if host_id == "OpenLens-Local" else f"Aagy_{re.sub(r'[^a-z0-9]', '_', host_id.lower())}")
+default_sess = "Aagy_dev" if host_id == "local" else f"Aagy_{re.sub(r'[^a-z0-9]', '_', host_id.lower())}"
 sess = cc_env.get("CC_COMMANDER_SESSION") or default_sess
 launcher = os.path.join(home, ".gemini/config/bin/launch_commander.sh")
 agy_bin = shutil.which("agy", path=env["PATH"])
@@ -2683,7 +2645,7 @@ def pull_self_repo(*, actor: str = "web-user") -> dict[str, Any]:
         with closing(db.connect()) as conn:
             db.record_ssh_audit(
                 conn,
-                host_id="OpenLens-Local",
+                host_id=LOCAL_HOST_ID,
                 actor=actor,
                 action="self_git_pull",
                 command=f"git pull --ff-only origin {branch}",

@@ -3345,7 +3345,7 @@
     <div id="q-local-warn" style="display:none; padding:9px 11px; border-radius:9px; background:var(--warn-soft); border:1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); color:var(--warn); font-size:12px; line-height:1.5;"></div>
     <div class="field">
       <label>标题（简明概括问题或任务目标）</label>
-      <input id="q-title" type="text" placeholder="例如：在 Fleet-Root 上跑通训练脚本并汇报指标" />
+      <input id="q-title" type="text" placeholder="例如：修复数据加载遇到空文件时报错，并补上测试" />
     </div>
     <div class="field">
       <label>目标项目（文件目录）</label>
@@ -3359,7 +3359,7 @@
     <div class="row-wrap" style="gap:10px;">
       <div class="field" style="flex:1; min-width:150px;">
         <label>分派给（角色 / 领域）</label>
-        <input id="q-domain" list="q-domain-list" placeholder="如：Fleet-Root 总管" />
+        <input id="q-domain" list="q-domain-list" placeholder="如：研发总管" />
         <datalist id="q-domain-list"></datalist>
       </div>
       <div class="field" style="flex:1; min-width:185px;">
@@ -3576,7 +3576,7 @@
     </div>
     <div class="row-wrap" style="gap:10px;">
       <div class="field" style="flex:1;">
-        <label>节点 ID（唯一标识，如 Fleet-Root、A100x4）</label>
+        <label>节点 ID（唯一标识，如 gpu-server）</label>
         <input id="hcfg-id" type="text" placeholder="如 A100-80G" />
       </div>
       <div class="field" style="flex:1;">
@@ -3627,13 +3627,13 @@
       <div class="field">
         <label>集群 `.env` 配置文件路径（自动读取 `FDX_CLUSTER_HOSTS` 与 `FDX_SSH_USER`，不读取任何密钥）</label>
         <div class="row-wrap" style="gap:6px;">
-          <input id="hcfg-cluster-env" type="text" style="flex:1; font-family:var(--mono); font-size:12px;" placeholder="/data/workspace/chengyuxiao/Full-Duplex-Interaction-Agent-/.env" />
+          <input id="hcfg-cluster-env" type="text" style="flex:1; font-family:var(--mono); font-size:12px;" placeholder="/path/to/project/.env" />
           <button type="button" class="btn btn-sm has-ripple" id="btn-hcfg-parse-env">📥 读取 .env 节点</button>
         </div>
       </div>
       <div class="field">
         <label>集群子节点 SSH 用户名（留空则使用 .env 中的 FDX_SSH_USER 或入口机用户）</label>
-        <input id="hcfg-cluster-user" type="text" style="font-family:var(--mono); font-size:12px;" placeholder="如 chengyuxiao" />
+        <input id="hcfg-cluster-user" type="text" style="font-family:var(--mono); font-size:12px;" placeholder="集群节点上的用户名" />
       </div>
       <div class="field">
         <label>集群节点 IP 列表（格式：`node1=10.0.0.1, node2=10.0.0.2`；留空则每次探测实时读取上方 `.env`）</label>
@@ -3669,7 +3669,7 @@
     </div>
     <div class="field">
       <label>远端目录路径（填已有目录直接纳管，或填新路径自动创建）</label>
-      <input id="padd-path" type="text" style="font-family:var(--mono);" placeholder="/data/workspace/chengyuxiao/my-new-agent" />
+      <input id="padd-path" type="text" style="font-family:var(--mono);" placeholder="~/my-new-project" />
     </div>
     <div class="field">
       <label>简介 / 备注（可选）</label>
@@ -3686,7 +3686,7 @@
     <div style="padding:10px 12px; border-radius:9px; background:var(--surface-2); border:1px solid var(--border); margin-top:4px;">
       <div style="font-size:11.5px; color:var(--text-subtle); margin-bottom:6px;">或者扫描该服务器上的其他父目录批量识别已有项目：</div>
       <div class="row-wrap" style="gap:6px;">
-        <input id="padd-scan-root" type="text" style="flex:1; font-family:var(--mono); font-size:12px;" placeholder="例如：/data/workspace/chengyuxiao 或 /mnt/repos" />
+        <input id="padd-scan-root" type="text" style="flex:1; font-family:var(--mono); font-size:12px;" placeholder="例如：~/projects 或 /mnt/repos" />
         <button type="button" class="btn btn-sm has-ripple" id="btn-padd-scan-root">↻ 扫描该目录</button>
       </div>
     </div>
@@ -3864,6 +3864,15 @@ const SKIN_COPY = {
   },
 };
 
+const LOCAL_HOST_ID = "local";
+
+function commanderSessionFor(hostId) {
+  const h = ((state.fleet || state.overview?.fleet)?.hosts || []).find((x) => x.id === hostId);
+  if (h?.diag?.commander_session) return h.diag.commander_session;
+  if (hostId === LOCAL_HOST_ID || h?.is_local) return "Aagy_dev";
+  return `Aagy_${String(hostId || "").toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
+}
+
 const state = {
   skin: document.documentElement.getAttribute("data-skin") || "warm-paper",
   motion: document.documentElement.getAttribute("data-motion") || "rich",
@@ -3926,7 +3935,7 @@ const state = {
   sshAudit: [],
   fleetProbing: false,
   sshTab: "exec",
-  activeSshHost: "Fleet-Root",
+  activeSshHost: LOCAL_HOST_ID,
   activeTmuxSession: "",
   editingHostId: null,
 };
@@ -4523,7 +4532,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     const taskCtx = state.detailData?.task || (state.activeTaskId ? (state.overview?.tasks || []).find((x) => x.id === state.activeTaskId) : null);
-    const host = openBtn.dataset.fileHost || taskCtx?.host || fbState.host || ((state.fleet || state.overview?.fleet)?.hosts || []).find((h) => h.ok)?.id || "Fleet-Root";
+    const host = openBtn.dataset.fileHost || taskCtx?.host || fbState.host || ((state.fleet || state.overview?.fleet)?.hosts || []).find((h) => h.ok)?.id || LOCAL_HOST_ID;
     const baseDir = openBtn.dataset.fileBase || taskCtx?.workdir || "";
     const hints = (openBtn.dataset.fileHints || "").split("|").filter(Boolean);
     if (taskCtx?.workdir && !hints.includes(taskCtx.workdir)) hints.push(taskCtx.workdir);
@@ -6023,7 +6032,6 @@ function renderPanorama(force = false) {
 }
 
 /* ======================== Sessions workspace ======================== */
-const LOCAL_HOST_ID = "OpenLens-Local";
 const SESSION_GROUPS = [
   { key: "commander", title: "研发总管", sub: "AGY 拆解任务、派 Claude Code 执行并验收", empty: "研发总管未运行。点右上角「⚡ 研发总管」启动，再到任务看板给它派活。" },
   { key: "claude", title: "Claude Code", sub: "研发总管派出的工人，或你直接开的 Claude Code", empty: "暂无运行中的 Claude Code 会话。" },
@@ -6842,7 +6850,7 @@ function renderFleet(force = false) {
       </div>` : "";
 
     const hasAgy = Boolean(h.metrics?.tools?.agy);
-    const cmdrSession = h.id === "Fleet-Root" ? "Aagy_fleet" : (h.id === "OpenLens-Local" ? "Aagy_openlens" : `Aagy_${h.id.toLowerCase().replace(/[^a-z0-9]/g, "_")}`);
+    const cmdrSession = commanderSessionFor(h.id);
     const sg = h.self_git;
     const selfGitHtml = (h.is_local && sg) ? `
       <div class="ai-panel" style="border-style:dashed;">
@@ -6970,7 +6978,7 @@ function renderFleet(force = false) {
 
   document.getElementById("btn-fleet-probe-all")?.addEventListener("click", () => probeAllFleet(null));
   document.getElementById("btn-fleet-add-host")?.addEventListener("click", () => openHostCfgModal(null));
-  document.getElementById("btn-fleet-open-console")?.addEventListener("click", () => openLiveTerminal({ host: hosts[0]?.id || "Fleet-Root" }));
+  document.getElementById("btn-fleet-open-console")?.addEventListener("click", () => openLiveTerminal({ host: hosts[0]?.id || LOCAL_HOST_ID }));
   document.getElementById("btn-audit-refresh")?.addEventListener("click", fetchSshAudit);
 
   sec.querySelectorAll("[data-probe-host]").forEach((b) => b.addEventListener("click", () => probeAllFleet(b.dataset.probeHost)));
@@ -7013,7 +7021,7 @@ function renderFleet(force = false) {
         toast(`已是最新版本 (${res.after_commit})`, "✓");
       }
       state.lastFleetSig = "";
-      await probeAllFleet("OpenLens-Local");
+      await probeAllFleet(LOCAL_HOST_ID);
     } catch (err) {
       toast(`git pull 失败: ${err.message}`, "!");
     }
@@ -7066,12 +7074,12 @@ const termMgr = {
   resizeObserver: null,
 };
 
-function populateTermHostSelect(preferred = "Fleet-Root") {
+function populateTermHostSelect(preferred = LOCAL_HOST_ID) {
   const sel = document.getElementById("term-host-select");
   if (!sel) return;
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
   if (!hosts.length) {
-    sel.innerHTML = `<option value="Fleet-Root">Fleet-Root</option>`;
+    sel.innerHTML = `<option value="${LOCAL_HOST_ID}">本机工作站</option>`;
     return;
   }
   const cur = sel.value || preferred;
@@ -7223,7 +7231,7 @@ function closeTermTab(id) {
 }
 
 function openLiveTerminal(opts = {}) {
-  const host = opts.host || document.getElementById("term-host-select")?.value || "Fleet-Root";
+  const host = opts.host || document.getElementById("term-host-select")?.value || LOCAL_HOST_ID;
   const tmux = (opts.tmux || "").trim();
   const cwd = (opts.cwd || "").trim();
   const cmd = (opts.cmd || "").trim();
@@ -7307,8 +7315,8 @@ function openLiveTerminal(opts = {}) {
 }
 
 async function openCommanderTerminal(host, sessName = "") {
-  const h = host || document.getElementById("term-host-select")?.value || "Fleet-Root";
-  const sess = sessName || (h === "Fleet-Root" ? "Aagy_fleet" : (h === "OpenLens-Local" ? "Aagy_openlens" : `Aagy_${h.toLowerCase().replace(/[^a-z0-9]/g, "_")}`));
+  const h = host || document.getElementById("term-host-select")?.value || LOCAL_HOST_ID;
+  const sess = sessName || commanderSessionFor(h);
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
   const hInfo = hosts.find((x) => x.id === h);
   const dg = hInfo?.diag;
@@ -7368,7 +7376,7 @@ function openHostCfgModal(hostId = null) {
   document.getElementById("hcfg-mode").value = h?.host_mode === "cluster" ? "cluster" : "single";
   const emSel = document.getElementById("hcfg-exec-mode");
   if (emSel) {
-    const isLoc = Boolean(h?.is_local || hostId === "OpenLens-Local");
+    const isLoc = Boolean(h?.is_local || hostId === LOCAL_HOST_ID);
     emSel.value = h?.exec_mode || (isLoc ? "agy_claude" : "agy_codex");
     emSel.disabled = false;
   }
@@ -7389,7 +7397,7 @@ async function saveHostCfg() {
   const gpu = document.getElementById("hcfg-gpu").checked;
   const enabled = document.getElementById("hcfg-enabled").checked;
   const host_mode = document.getElementById("hcfg-mode")?.value || "single";
-  const isLoc = ["local", "localhost", "127.0.0.1"].includes(ssh_target.toLowerCase()) || id === "OpenLens-Local";
+  const isLoc = ["local", "localhost", "127.0.0.1"].includes(ssh_target.toLowerCase()) || id === LOCAL_HOST_ID;
   const exec_mode = document.getElementById("hcfg-exec-mode")?.value || (isLoc ? "agy_claude" : "agy_codex");
   const cluster_env_path = (document.getElementById("hcfg-cluster-env")?.value || "").trim();
   const cluster_ssh_user = (document.getElementById("hcfg-cluster-user")?.value || "").trim();
@@ -8627,7 +8635,7 @@ function populateQuestionProjects(hostId, preferredPath = "") {
   const emSel = document.getElementById("q-exec-mode");
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
   const h = hosts.find((x) => x.id === hostId);
-  const isLocalHost = Boolean(h?.is_local || hostId === "OpenLens-Local");
+  const isLocalHost = Boolean(h?.is_local || hostId === LOCAL_HOST_ID);
   if (emSel) {
     emSel.value = isLocalHost ? (h?.exec_mode === "agy_only" ? "agy_only" : "agy_claude") : (h?.exec_mode || "agy_codex");
     emSel.disabled = false;
@@ -8636,7 +8644,7 @@ function populateQuestionProjects(hostId, preferredPath = "") {
   if (warnBox) {
     if (isLocalHost && h?.local_warning) {
       warnBox.style.display = "block";
-      warnBox.innerHTML = `<strong>⚠️ 轻量本机性能提示（⚡ 单 AGY 模式）：</strong>${esc(h?.local_warning || "当前为 OpenLens 轻量中控本机（2 vCPU / 1.6 GiB 内存），性能有限，仅适合修改本平台代码、Git 同步与轻量维护；请勿执行训练、编译或大数据等重活（重活请切换至 Fleet-Root 等算力服务器）。")}`;
+      warnBox.innerHTML = `<strong>⚠️ 本机提示：</strong>${esc(h?.local_warning || "")}`;
     } else {
       warnBox.style.display = "none";
       warnBox.textContent = "";
@@ -8688,7 +8696,7 @@ function openProjectAddModal(hostId = null, onCreated = null) {
   sel.innerHTML = hosts.map((h) => `<option value="${esc(h.id)}">${esc(h.name)} (${h.ok ? "在线" : h.status})</option>`).join("");
   const targetHost = hostId && hosts.some((h) => h.id === hostId)
     ? hostId
-    : (hosts.some((h) => h.id === "Fleet-Root") ? "Fleet-Root" : (hosts[0]?.id || ""));
+    : (hosts.some((h) => h.id === LOCAL_HOST_ID) ? LOCAL_HOST_ID : (hosts[0]?.id || ""));
   sel.value = targetHost;
   const root = getHostDefaultRoot(targetHost);
   document.getElementById("padd-name").value = "";
@@ -8827,10 +8835,10 @@ function openQuestionModal(prefill = null) {
       `<option value="">仅看板记录（不指定服务器）</option>`;
     if (opts.host && hosts.some((h) => h.id === opts.host)) hostSel.value = opts.host;
     else if (draft?.host !== undefined && (draft.host === "" || hosts.some((h) => h.id === draft.host))) hostSel.value = draft.host;
-    else hostSel.value = hosts.some((h) => h.id === "Fleet-Root") ? "Fleet-Root" : (hosts[0]?.id || "");
+    else hostSel.value = hosts.some((h) => h.id === LOCAL_HOST_ID) ? LOCAL_HOST_ID : (hosts[0]?.id || "");
   }
 
-  const domains = new Set(["Fleet-Root 总管", "顶层总管"]);
+  const domains = new Set(["研发总管"]);
   for (const cm of state.overview?.commanders || []) domains.add(cm.name);
   for (const t of state.overview?.tasks || []) if (t.domain) domains.add(t.domain);
   document.getElementById("q-domain-list").innerHTML = Array.from(domains).map((d) => `<option value="${esc(d)}"></option>`).join("");
@@ -9534,7 +9542,7 @@ document.getElementById("btn-q-scan-proj")?.addEventListener("click", () => {
   scanHostProjectsUI(document.getElementById("q-host")?.value || "");
 });
 document.getElementById("btn-q-new-proj")?.addEventListener("click", () => {
-  const h = document.getElementById("q-host")?.value || "Fleet-Root";
+  const h = document.getElementById("q-host")?.value || LOCAL_HOST_ID;
   openProjectAddModal(h, (proj) => {
     if (proj?.host) document.getElementById("q-host").value = proj.host;
     populateQuestionProjects(proj?.host || h, proj?.path || "");
@@ -9568,7 +9576,7 @@ document.getElementById("btn-submit-question").addEventListener("click", async (
   const ns = document.getElementById("q-ns").value;
   const host = (document.getElementById("q-host")?.value || "").trim();
   const workdir = (document.getElementById("q-project-select")?.value || "").trim();
-  const exec_mode = (document.getElementById("q-exec-mode")?.value || (host === "OpenLens-Local" ? "agy_claude" : "agy_codex")).trim();
+  const exec_mode = (document.getElementById("q-exec-mode")?.value || (host === LOCAL_HOST_ID ? "agy_claude" : "agy_codex")).trim();
   const domain = document.getElementById("q-domain").value.trim() || (host ? `${host} 总管` : "顶层总管");
   const priority = Number(document.getElementById("q-priority").value || 2);
   const body = document.getElementById("q-body").value.trim();
@@ -9636,7 +9644,7 @@ document.getElementById("modal-ns")?.addEventListener("click", (e) => { if (e.ta
 /* ======================== Silky-Smooth Remote File Browser & Multi-Format Preview ======================== */
 const fbState = {
   open: false,
-  host: "Fleet-Root",
+  host: LOCAL_HOST_ID,
   dir: "",
   entries: [],
   currentFile: null,
@@ -9679,7 +9687,7 @@ function fbPopulateSelectors() {
   if (!hostSel || !projSel) return;
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
   if (!hosts.length) {
-    hostSel.innerHTML = `<option value="Fleet-Root">Fleet-Root</option>`;
+    hostSel.innerHTML = `<option value="${LOCAL_HOST_ID}">本机工作站</option>`;
   } else {
     if (!hosts.some((h) => h.id === fbState.host)) {
       fbState.host = (hosts.find((h) => h.ok) || hosts[0]).id;
@@ -10080,7 +10088,7 @@ function fbScrollToLine(lineStart) {
 }
 
 async function fbLoadDir(host, dirPath = "", { force = false, pushHist = true, clearFile = false } = {}) {
-  fbState.host = host || fbState.host || "Fleet-Root";
+  fbState.host = host || fbState.host || LOCAL_HOST_ID;
   fbPopulateSelectors();
   const ckey = `${fbState.host}|${dirPath}|${fbState.showHidden ? 1 : 0}`;
   if (!force && fbState.dirCache.has(ckey)) {
@@ -10128,7 +10136,7 @@ async function fbLoadDir(host, dirPath = "", { force = false, pushHist = true, c
 }
 
 async function fbLoadFile(host, rawPath, { baseDir = "", hints = [], force = false, pushHist = true } = {}) {
-  fbState.host = host || fbState.host || "Fleet-Root";
+  fbState.host = host || fbState.host || LOCAL_HOST_ID;
   fbPopulateSelectors();
   const ckey = `${fbState.host}|${rawPath}`;
   if (!force && !baseDir && !(hints && hints.length) && fbState.fileCache.has(ckey)) {
@@ -10209,7 +10217,7 @@ function openFileBrowser({ host = "", path = "", baseDir = "", hints = [] } = {}
   bd.classList.add("open");
 
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
-  const chosenHost = host || fbState.host || (hosts.find((h) => h.ok) || hosts[0])?.id || "Fleet-Root";
+  const chosenHost = host || fbState.host || (hosts.find((h) => h.ok) || hosts[0])?.id || LOCAL_HOST_ID;
   fbState.host = chosenHost;
   fbPopulateSelectors();
 
@@ -10351,17 +10359,17 @@ document.getElementById("btn-open-terminal")?.addEventListener("click", () => {
       termMgr.tabs.find((x) => x.id === termMgr.activeId)?.term?.focus();
     }, 50);
   } else {
-    openLiveTerminal({ host: "Fleet-Root" });
+    openLiveTerminal({ host: LOCAL_HOST_ID });
   }
 });
 document.getElementById("btn-term-new-shell")?.addEventListener("click", () => {
-  openLiveTerminal({ host: document.getElementById("term-host-select")?.value || "Fleet-Root", forceNew: true });
+  openLiveTerminal({ host: document.getElementById("term-host-select")?.value || LOCAL_HOST_ID, forceNew: true });
 });
 document.getElementById("btn-term-commander")?.addEventListener("click", () => {
-  openCommanderTerminal(document.getElementById("term-host-select")?.value || "Fleet-Root");
+  openCommanderTerminal(document.getElementById("term-host-select")?.value || LOCAL_HOST_ID);
 });
 document.getElementById("btn-term-new-tmux")?.addEventListener("click", () => {
-  const host = document.getElementById("term-host-select")?.value || "Fleet-Root";
+  const host = document.getElementById("term-host-select")?.value || LOCAL_HOST_ID;
   const name = prompt(`在 ${host} 创建并接入的 tmux 会话名：`, "work");
   if (name && name.trim()) openLiveTerminal({ host, tmux: name.trim() });
 });

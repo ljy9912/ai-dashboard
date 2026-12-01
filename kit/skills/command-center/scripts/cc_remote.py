@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Zero-dependency remote HTTPS client for `cc` on compute servers (e.g. Fleet-Root).
+"""Zero-dependency remote HTTPS client for `cc` on compute servers.
 
 Talks to the central AGY Command Center board (`CC_API_URL`, e.g.
-https://app.openlens.icu/cc) via Bearer token (`CC_API_TOKEN`).
+https://board.example.com/cc) via Bearer token (`CC_API_TOKEN`).
 Supports all `cc` commands including local `--*-file` resolution and blocking `cc watch`.
 """
 

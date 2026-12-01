@@ -42,7 +42,7 @@ VALID_EXEC_MODES = ("agy_codex", "agy_only", "agy_claude")
 
 def is_local_host_id(host: str | None) -> bool:
     h = (host or "").strip().lower()
-    return h in ("openlens-local", "local", "localhost", "127.0.0.1") or h.endswith("-local")
+    return h in ("local", "localhost", "127.0.0.1") or h.endswith("-local")
 
 
 def normalize_exec_mode(exec_mode: str | None, host: str | None = None) -> str:
@@ -271,10 +271,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     if "exec_mode" not in cols:
         conn.execute("ALTER TABLE tasks ADD COLUMN exec_mode TEXT NOT NULL DEFAULT ''")
     conn.execute(
-        "UPDATE tasks SET exec_mode = 'agy_only' WHERE (exec_mode = '' OR host = 'OpenLens-Local') AND host = 'OpenLens-Local'"
+        "UPDATE tasks SET exec_mode = 'agy_only' WHERE (exec_mode = '' OR host = 'local') AND host = 'local'"
     )
     conn.execute(
-        "UPDATE tasks SET exec_mode = 'agy_codex' WHERE exec_mode = '' AND host != '' AND host != 'OpenLens-Local'"
+        "UPDATE tasks SET exec_mode = 'agy_codex' WHERE exec_mode = '' AND host != '' AND host != 'local'"
     )
     ccols = {r["name"] for r in conn.execute("PRAGMA table_info(commanders)").fetchall()}
     if "host" not in ccols:
