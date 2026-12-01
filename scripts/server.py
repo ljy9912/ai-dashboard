@@ -1216,9 +1216,32 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             "agy_conversations": [],
                             "codex_installed": False,
                             "codex_sessions": [],
+                            "claude_sessions": [],
                             "note": "该任务未关联目标运算服务器，无远端会话日志。",
                         })
                         return
+                    # Where Claude Code wrote this task's conversations: completion events record the
+                    # transcript path; hook state files record the Claude session id of bound sessions.
+                    claude_hints = []
+                    with closing(db.connect()) as hconn:
+                        for row in hconn.execute(
+                            "SELECT session_name, payload_json FROM agent_events "
+                            "WHERE task_id = ? AND kind = 'claude_done' ORDER BY id DESC LIMIT 30", (task_id,)
+                        ):
+                            try:
+                                payload = json.loads(row["payload_json"] or "{}")
+                            except ValueError:
+                                payload = {}
+                            claude_hints.append({"session": row["session_name"],
+                                                 "transcript_path": payload.get("transcript_path") or "",
+                                                 "claude_session_id": payload.get("claude_session_id") or ""})
+                    for name in task.get("codex_sessions") or []:
+                        try:
+                            hook_state = json.loads((live_codex.CLAUDE_STATE_DIR / f"{name}.json").read_text())
+                        except (OSError, ValueError):
+                            continue
+                        claude_hints.append({"session": name, "transcript_path": "",
+                                             "claude_session_id": hook_state.get("claude_session_id") or ""})
                     try:
                         res = ssh_fleet.fetch_task_agent_transcripts(
                             host_id,
@@ -1228,6 +1251,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             exec_mode=task.get("exec_mode") or "agy_codex",
                             created_at=task.get("created_at") or "",
                             limit_turns=limit_turns,
+                            claude_hints=claude_hints,
                         )
                     except KeyError as exc:
                         self._send_error(HTTPStatus.NOT_FOUND, str(exc))

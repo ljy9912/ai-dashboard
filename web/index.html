@@ -3181,7 +3181,7 @@
 
         <button class="btn btn-sm has-ripple" id="btn-open-files" title="打开远端文件浏览与多格式预览边栏（PDF / Markdown / LaTeX / 代码 / 图片 / 音视频 / CSV）">📂<span class="mob-lbl"> 文件</span></button>
         <button class="btn btn-sm has-ripple" id="btn-open-terminal" title="打开实时 SSH 交互命令行终端（支持多标签、tmux、AGY/Codex TUI）">⌨<span class="mob-lbl"> 终端</span></button>
-        <button class="btn btn-primary btn-sm has-ripple" id="btn-open-question">＋<span class="mob-lbl"> 新问题 / 新任务</span></button>
+        <button class="btn btn-primary btn-sm has-ripple" id="btn-open-question" title="给研发总管派活或提问，结果会回到任务卡上">＋<span class="mob-lbl"> 派活 / 提问</span></button>
         <button class="btn btn-sm has-ripple mob-only" id="btn-mob-topbar-toggle" aria-expanded="false" title="展开筛选、搜索与更多工具">☰<span id="mob-filter-dot" style="display:none; width:6px; height:6px; border-radius:50%; background:var(--danger); margin-left:2px;"></span></button>
         <button class="btn btn-sm btn-ghost mob-secondary" id="btn-logout" style="display:none;" title="退出当前浏览器登录会话">退出</button>
       </div>
@@ -6033,7 +6033,7 @@ function renderPanorama(force = false) {
 
 /* ======================== Sessions workspace ======================== */
 const SESSION_GROUPS = [
-  { key: "commander", title: "研发总管", sub: "AGY 拆解任务、派 Claude Code 执行并验收", empty: "研发总管未运行。点右上角「⚡ 研发总管」启动，再到任务看板给它派活。" },
+  { key: "commander", title: "研发总管", sub: "派活和追问都走看板：结论、进展和它的提问都会回到任务卡上", empty: "研发总管未运行。点右上角「⚡ 研发总管」启动，再点「给总管派活」。" },
   { key: "claude", title: "Claude Code", sub: "研发总管派出的工人，或你直接开的 Claude Code", empty: "暂无运行中的 Claude Code 会话。" },
   { key: "writer", title: "写作会话 · AGY", sub: "你直接和 AGY 协作，比如改文章", empty: "暂无写作会话。点右上角「＋ 写作会话」开一个。" },
   { key: "codex", title: "Codex", sub: "", empty: "" },
@@ -6131,7 +6131,8 @@ function renderSessions(force = false) {
       if (!items.length && !g.empty) continue;
       html += `<div class="sess-group">
         <div class="section-head"><div class="section-title">${esc(g.title)} <span class="count-tag">${items.length}</span>
-          ${g.sub ? `<span class="sess-group-sub">${esc(g.sub)}</span>` : ""}</div></div>
+          ${g.sub ? `<span class="sess-group-sub">${esc(g.sub)}</span>` : ""}</div>
+          ${g.key === "commander" ? `<button class="btn btn-sm btn-primary has-ripple" data-sess-dispatch="1" title="在看板上给研发总管派活；它的进展、结论和提问都会回到这张任务卡上">✍️ 给总管派活</button>` : ""}</div>
         ${items.length ? `<div class="sess-grid">${items.map(sessionCardHtml).join("")}</div>` : `<div class="sess-empty">${esc(g.empty)}</div>`}
       </div>`;
     }
@@ -6145,6 +6146,7 @@ function renderSessions(force = false) {
   root.querySelectorAll("[data-sess-open]").forEach((b) => b.addEventListener("click", () => openSessionTerminal(b.dataset.sessOpen)));
   root.querySelectorAll("[data-sess-kill]").forEach((b) => b.addEventListener("click", () => killSession(b.dataset.sessKill)));
   root.querySelectorAll("[data-sess-new]").forEach((b) => b.addEventListener("click", () => openNewSessionModal(b.dataset.sessNew)));
+  root.querySelectorAll("[data-sess-dispatch]").forEach((b) => b.addEventListener("click", () => openQuestionModal({ host: LOCAL_HOST_ID })));
   root.querySelectorAll("[data-sess-resume]").forEach((b) => b.addEventListener("click", () => resumeClaudeConversation(b.dataset.sessResume, b.dataset.sessCwd, b)));
   document.getElementById("btn-sess-refresh")?.addEventListener("click", () => fetchSessions(true));
   document.getElementById("btn-sess-commander")?.addEventListener("click", () => openDevCommander());
@@ -7677,7 +7679,7 @@ function closeDetail() {
 
 function renderTranscriptBodyHtml(t) {
   if (state.activeTranscriptLoading && !state.activeTranscriptData) {
-    return `<div style="padding:16px 8px; text-align:center; color:var(--text-subtle); font-size:12.5px;">正在从 <strong>${esc(t.host || "目标服务器")}</strong> 按需拉取 AGY 总管与 Codex 实际对话日志…</div>`;
+    return `<div style="padding:16px 8px; text-align:center; color:var(--text-subtle); font-size:12.5px;">正在从 <strong>${esc(t.host || "目标服务器")}</strong> 按需拉取总管与执行端的实际对话日志…</div>`;
   }
   if (state.activeTranscriptError && !state.activeTranscriptData) {
     return `<div class="diag-strip error">
@@ -7690,8 +7692,11 @@ function renderTranscriptBodyHtml(t) {
     return `<div style="padding:10px; font-size:12px; color:var(--text-subtle);">展开后自动加载实际对话记录…</div>`;
   }
   const agyConvs = d.agy_conversations || [];
-  const cdxSessions = d.codex_sessions || [];
-  const isAgyOnly = (t.exec_mode || d.exec_mode) !== "agy_codex"; // no Codex transcripts
+  // The executor tab shows Claude Code for AGY -> Claude Code tasks, Codex otherwise.
+  const isClaudeTask = (t.exec_mode || d.exec_mode) === "agy_claude";
+  const cdxSessions = isClaudeTask ? (d.claude_sessions || []) : (d.codex_sessions || []);
+  const workerLabel = isClaudeTask ? "🧑‍💻 Claude Code" : "🤖 Codex";
+  const isAgyOnly = (t.exec_mode || d.exec_mode) === "agy_only"; // no executor transcripts
   const curTab = (isAgyOnly && !cdxSessions.length) ? "agy" : (state.activeTranscriptTab || "agy");
   const agyConv = agyConvs[0] || null;
   const cdxIdx = Math.min(Math.max(0, state.activeCodexSessIdx || 0), Math.max(0, cdxSessions.length - 1));
@@ -7704,7 +7709,7 @@ function renderTranscriptBodyHtml(t) {
     return `<span class="badge b-archived" style="font-size:10.5px;">当前总管最新会话</span>`;
   };
 
-  const renderTurn = (tr, agentLabel) => {
+  const renderTurn = (tr, agentLabel, userLabel = "👤 用户 / 看板派单") => {
     const isUser = tr.role === "user";
     const toolsHtml = (tr.tools && tr.tools.length)
       ? `<div class="tr-tools">${tr.tools.map((tc) => `<div class="tr-tool-pill">🔧 <strong>${esc(tc.name)}</strong>${tc.summary ? `: ${esc(tc.summary)}` : ""}</div>`).join("")}</div>`
@@ -7715,7 +7720,7 @@ function renderTranscriptBodyHtml(t) {
     return `<div class="tr-turn role-${esc(tr.role)}">
       <div class="tr-turn-head">
         <div class="row-wrap" style="gap:6px;">
-          <strong style="color:var(--text);">${isUser ? "👤 用户 / 看板派单" : esc(agentLabel)}</strong>
+          <strong style="color:var(--text);">${isUser ? esc(userLabel) : esc(agentLabel)}</strong>
           ${(!isUser && tr.model) ? `<span class="badge b-archived" style="font-family:var(--mono); font-size:10px;">${esc(tr.model)}</span>` : ""}
           ${tr.step != null ? `<span style="font-family:var(--mono); font-size:10.5px;">#${tr.step}</span>` : ""}
           ${tr.tokens ? `<span style="font-family:var(--mono); font-size:10.5px;">${fmtTokens(tr.tokens)} tok</span>` : ""}
@@ -7749,27 +7754,30 @@ function renderTranscriptBodyHtml(t) {
   } else {
     if (!cdxSessions.length) {
       streamHtml = `<div style="padding:14px 8px; color:var(--text-subtle); font-size:12.5px;">
-        ${isAgyOnly
-          ? ((t.exec_mode || d.exec_mode) === "agy_claude"
-            ? "当前任务由 AGY 总管派 Claude Code 执行；Claude Code 会话请在「会话」页打开查看。"
-            : "当前任务为「⚡ 单 AGY 模式」，由 AGY 总管直接独立执行，不产生 Codex 会话记录。")
-          : "暂未匹配到与该任务或项目目录关联的 Codex 会话记录（可能尚未调遣 Codex 或由 AGY 直接答复）。"}
+        ${isClaudeTask
+          ? "还没有找到这个任务绑定的 Claude Code 对话。总管派出 Claude 会话后这里会出现，可点右上角「↻ 刷新对话」。"
+          : isAgyOnly
+            ? "当前任务为「⚡ 单 AGY 模式」，由 AGY 总管直接独立执行，不产生 Codex 会话记录。"
+            : "暂未匹配到与该任务或项目目录关联的 Codex 会话记录（可能尚未调遣 Codex 或由 AGY 直接答复）。"}
       </div>`;
     } else {
       const sessSelectHtml = cdxSessions.length > 1
         ? `<select class="ai-select" id="tr-codex-sess-sel" style="max-width:340px;">
             ${cdxSessions.map((s, idx) => `<option value="${idx}" ${idx === cdxIdx ? "selected" : ""}>[${idx + 1}/${cdxSessions.length}] ${esc((s.title || s.session_id).slice(0, 42))} (${s.turns.length}轮 · ${relTime(s.updated_at)})</option>`).join("")}
           </select>`
-        : `<span style="font-family:var(--mono);">会话 ${esc((cdxSess.session_id || "").slice(0, 8))} · ${esc(cdxSess.model || "codex")}</span>`;
+        : `<span style="font-family:var(--mono);">${cdxSess.tmux_session ? `${esc(cdxSess.tmux_session)} · ` : ""}会话 ${esc((cdxSess.session_id || "").slice(0, 8))} · ${esc(cdxSess.model || (isClaudeTask ? "claude" : "codex"))}</span>`;
       metaStripHtml = `<div class="row-between" style="gap:6px; flex-wrap:wrap; font-size:11.5px; color:var(--text-subtle);">
         <div class="row-wrap" style="gap:6px; min-width:0;">
           ${matchLabel(cdxSess.match_kind)}
           ${sessSelectHtml}
           <span style="font-family:var(--mono);">展示 ${cdxSess.turns.length}/${cdxSess.total_turns} 轮</span>
         </div>
-        ${cdxSess.file_path && d.host_id ? `<button type="button" class="preset-chip" data-open-file="${esc(cdxSess.file_path)}" data-file-host="${esc(d.host_id)}">📂 边栏查看原始 rollout.jsonl</button>` : ""}
+        <div class="row-wrap" style="gap:6px;">
+          ${isClaudeTask && cdxSess.session_id ? claudeTerminalButtonHtml(cdxSess) : ""}
+          ${cdxSess.file_path && d.host_id ? `<button type="button" class="preset-chip" data-open-file="${esc(cdxSess.file_path)}" data-file-host="${esc(d.host_id)}">📂 边栏查看原始${isClaudeTask ? "对话记录" : " rollout.jsonl"}</button>` : ""}
+        </div>
       </div>`;
-      streamHtml = `<div class="tr-stream">${cdxSess.turns.map((tr) => renderTurn(tr, "🤖 Codex")).join("")}</div>`;
+      streamHtml = `<div class="tr-stream">${cdxSess.turns.map((tr) => renderTurn(tr, workerLabel, isClaudeTask ? "📨 研发总管派活 / 追加要求" : "👤 用户 / 看板派单")).join("")}</div>`;
     }
   }
 
@@ -7778,8 +7786,8 @@ function renderTranscriptBodyHtml(t) {
       <div class="seg-toggle">
         <button type="button" class="seg-btn ${curTab === "agy" ? "active" : ""}" data-tr-tab="agy">⚡ AGY 总管对话 (${agyConv ? agyConv.turns.length : 0})</button>
         ${(!isAgyOnly || cdxSessions.length > 0)
-          ? `<button type="button" class="seg-btn ${curTab === "codex" ? "active" : ""}" data-tr-tab="codex">🤖 Codex 执行对话 (${cdxSessions.length}会话)</button>`
-          : `<span style="padding:3px 8px; font-size:11px; color:var(--text-subtle);">${(t.exec_mode || d.exec_mode) === "agy_claude" ? "🧑‍💻 Claude Code 执行（见「会话」页）" : "⚡ 单 AGY 模式（无 Codex）"}</span>`}
+          ? `<button type="button" class="seg-btn ${curTab === "codex" ? "active" : ""}" data-tr-tab="codex">${workerLabel} 执行对话 (${cdxSessions.length}会话)</button>`
+          : `<span style="padding:3px 8px; font-size:11px; color:var(--text-subtle);">⚡ 单 AGY 模式（无 Codex）</span>`}
       </div>
       <div class="row-wrap" style="gap:6px;">
         ${d.duration_ms ? `<span style="font-size:11px; color:var(--text-subtle); font-family:var(--mono);">${esc(d.host_id)} · ${d.duration_ms}ms</span>` : ""}
@@ -7789,6 +7797,13 @@ function renderTranscriptBodyHtml(t) {
     ${metaStripHtml}
     ${streamHtml}
   `;
+}
+
+function claudeTerminalButtonHtml(sess) {
+  const live = (state.overview?.live_codex || []).some((x) => x.session === sess.tmux_session && x.kind === "claude");
+  return live
+    ? `<button type="button" class="preset-chip" data-claude-open="${esc(sess.tmux_session)}" title="在浏览器终端里接上这个仍在运行的 Claude 会话">⚡ 打开终端</button>`
+    : `<button type="button" class="preset-chip" data-claude-resume="${esc(sess.session_id)}" data-claude-cwd="${esc(sess.cwd || "")}" title="会话已结束：在新的 tmux 会话里续接这段 Claude 对话">⚡ 终端续接此对话</button>`;
 }
 
 function bindTranscriptFoldInner(foldEl, t) {
@@ -7815,6 +7830,12 @@ function bindTranscriptFoldInner(foldEl, t) {
       resumeAgyConversationTerminal(btn.dataset.resumeHost || t.host, btn.dataset.resumeAgyConv);
     });
   });
+  contentBox.querySelectorAll("[data-claude-open]").forEach((btn) => {
+    btn.addEventListener("click", () => openSessionTerminal(btn.dataset.claudeOpen));
+  });
+  contentBox.querySelectorAll("[data-claude-resume]").forEach((btn) => {
+    btn.addEventListener("click", () => resumeClaudeConversation(btn.dataset.claudeResume, btn.dataset.claudeCwd, btn));
+  });
 }
 
 async function loadTaskTranscripts(t, force = false) {
@@ -7835,7 +7856,7 @@ async function loadTaskTranscripts(t, force = false) {
     if (state.activeTaskId !== t.id) return;
     state.activeTranscriptData = data;
     // Auto-select tab with richer match on first load if AGY has 0 turns and Codex has turns
-    if (!force && !(data.agy_conversations?.[0]?.turns?.length) && (data.codex_sessions?.length > 0)) {
+    if (!force && !(data.agy_conversations?.[0]?.turns?.length) && ((data.codex_sessions?.length || 0) + (data.claude_sessions?.length || 0) > 0)) {
       state.activeTranscriptTab = "codex";
     }
   } catch (err) {
@@ -8317,7 +8338,7 @@ async function refreshDrawer(force = false, scrollToNewest = false) {
       <summary>
         <div class="row-wrap" style="gap:8px;">
           <span class="transcript-chev">▶</span>
-          <span>💬 查看 AGY 总管 / Codex 实际对话记录</span>
+          <span>💬 查看总管与执行端（Claude Code / Codex）实际对话记录</span>
           <span class="badge b-archived" style="font-weight:500;">默认折叠 · 按需加载</span>
         </div>
         <span style="font-size:11.5px; font-weight:500; color:var(--text-subtle);">点击展开核查底层会话、思考过程与命令调用</span>

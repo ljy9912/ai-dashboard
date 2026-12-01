@@ -52,6 +52,10 @@ tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, 
 
 收到 `claude_gone`：先确认文件和任务状态；任务没完成就用 `claude_spawn.sh --resume` 续接原对话，或在任务卡上说明情况。
 
+# 进展写到看板
+
+机主只看看板，不看你的终端。每到一个节点，用 `cc task log --id <任务ID> --actor dev-commander --kind milestone --body "..."` 写一句话进展：派给了哪个会话、Claude 交回了第一版、验收发现什么问题、返工了什么、完成。一个任务跑得久（超过半小时）时，每次醒来处理事件都顺手写一句当前状态。机主如果直接在你的终端里提问，也把问题和你的答复记到相关任务卡上；没有对应任务就先建一张。
+
 # 必须先问机主的事
 
 用 `cc task choices`（方案取舍）或 `cc task reply`（一般问题）提问，等机主回复后再继续：

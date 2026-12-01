@@ -3146,7 +3146,137 @@ def parse_codex_rollout(rf, match_kind, score):
         "turns": turns[-limit_turns:],
     }
 
-if codex_installed:
+# ---- Claude Code transcripts (sessions bound to the task, for AGY -> Claude Code tasks) ----
+claude_hints = [h for h in (req.get("claude_hints") or []) if isinstance(h, dict)]
+claude_dir = os.path.join(home, ".claude", "projects")
+claude_sessions_out = []
+
+def summarize_claude_tool(name, inp):
+    if not isinstance(inp, dict):
+        return ""
+    for key in ("command", "file_path", "path", "pattern", "url", "query", "description", "prompt"):
+        val = inp.get(key)
+        if val:
+            return re.sub(r"\s+", " ", str(val)).strip()[:220]
+    try:
+        return json.dumps(inp, ensure_ascii=False)[:180]
+    except Exception:
+        return ""
+
+def parse_claude_transcript(path, match_kind, score, tmux_session):
+    try:
+        mt = os.path.getmtime(path)
+        with open(path, "rb") as fp:
+            fp.seek(0, os.SEEK_END)
+            sz = fp.tell()
+            if sz > 8 * 1024 * 1024:
+                fp.seek(sz - 8 * 1024 * 1024)
+                fp.readline()
+            else:
+                fp.seek(0)
+            lines = fp.read().decode("utf-8", "replace").splitlines()
+    except Exception:
+        return None
+    turns, sess_id, cwd, model, title = [], "", "", "", ""
+    for ln in lines:
+        try:
+            obj = json.loads(ln)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        tp = obj.get("type")
+        if tp == "custom-title":
+            title = str(obj.get("customTitle") or title)
+            continue
+        if tp not in ("user", "assistant") or obj.get("isSidechain") or obj.get("isMeta"):
+            continue
+        sess_id = str(obj.get("sessionId") or obj.get("session_id") or sess_id)
+        cwd = str(obj.get("cwd") or cwd)
+        ts = str(obj.get("timestamp") or "")
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        content = msg.get("content")
+        if tp == "user":
+            if isinstance(content, list):
+                text = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+            else:
+                text = str(content or "")
+            text = text.strip()
+            # Tool results and slash-command/system echoes are not conversation turns.
+            if not text or text.startswith("<") or text.startswith("Caveat:"):
+                continue
+            turns.append({"role": "user", "time": ts, "text": text[:5000], "tools": []})
+            continue
+        if msg.get("model"):
+            model = str(msg["model"])
+        if not turns or turns[-1]["role"] != "assistant":
+            turns.append({"role": "assistant", "time": ts, "model": model, "text": "", "thinking": "", "tools": []})
+        cur = turns[-1]
+        cur["time"] = ts or cur["time"]
+        for c in content if isinstance(content, list) else []:
+            if not isinstance(c, dict):
+                continue
+            # Long turns end with the delivery report, so keep the latest text and tool calls.
+            if c.get("type") == "text" and c.get("text", "").strip():
+                cur["text"] = (cur["text"] + ("\n\n" if cur["text"] else "") + c["text"].strip())[-6000:]
+            elif c.get("type") == "thinking" and c.get("thinking", "").strip():
+                cur["thinking"] = (cur["thinking"] + ("\n\n" if cur["thinking"] else "") + c["thinking"].strip())[-3000:]
+            elif c.get("type") == "tool_use":
+                cur["tools"] = (cur["tools"] + [{"name": str(c.get("name") or "tool"),
+                                                 "summary": summarize_claude_tool(c.get("name"), c.get("input"))}])[-30:]
+    turns = [t for t in turns if t["role"] == "user" or t["text"] or t["tools"] or t["thinking"]]
+    if not turns:
+        return None
+    if not title:
+        first_u = next((x["text"] for x in turns if x["role"] == "user"), "")
+        title = re.sub(r"\s+", " ", first_u).strip()[:90]
+    return {
+        "session_id": sess_id or os.path.splitext(os.path.basename(path))[0],
+        "tmux_session": tmux_session,
+        "title": title,
+        "cwd": cwd,
+        "model": model,
+        "file_path": path,
+        "updated_at": datetime.datetime.fromtimestamp(mt, datetime.timezone.utc).isoformat(timespec="seconds"),
+        "match_kind": match_kind,
+        "score": score,
+        "total_turns": len(turns),
+        "turns": turns[-limit_turns:],
+    }
+
+if exec_mode == "agy_claude" or claude_hints:
+    found = {}
+    for h in claude_hints:
+        p = str(h.get("transcript_path") or "")
+        sid = re.sub(r"[^0-9a-fA-F-]", "", str(h.get("claude_session_id") or ""))
+        if not os.path.isfile(p) and sid:
+            hit = glob.glob(os.path.join(claude_dir, "*", sid + ".jsonl"))
+            p = hit[0] if hit else ""
+        if p and os.path.isfile(p) and p not in found:
+            found[p] = str(h.get("session") or "")
+    # Sessions started by claude_spawn.sh carry their tmux name as the Claude session title.
+    if codex_sessions and os.path.isdir(claude_dir):
+        recent = sorted(glob.glob(os.path.join(claude_dir, "*", "*.jsonl")), key=os.path.getmtime, reverse=True)[:40]
+        for p in recent:
+            if p in found or (task_created_ts and os.path.getmtime(p) < task_created_ts - 900):
+                continue
+            try:
+                with open(p, "rb") as fp:
+                    fp.seek(max(0, fp.seek(0, os.SEEK_END) - 262144))
+                    tail = fp.read().decode("utf-8", "replace")
+            except Exception:
+                continue
+            for name in codex_sessions:
+                if re.search(r'"customTitle"\s*:\s*"' + re.escape(name) + '"', tail):
+                    found[p] = name
+                    break
+    for p, name in sorted(found.items(), key=lambda kv: os.path.getmtime(kv[0]), reverse=True)[:6]:
+        parsed = parse_claude_transcript(p, "exact_task", 100, name)
+        if parsed:
+            claude_sessions_out.append(parsed)
+
+# Codex history is matched by workdir, which only adds noise when the task's executor is Claude Code.
+if codex_installed and exec_mode != "agy_claude":
     rollout_files = sorted(
         glob.glob(os.path.join(codex_dir, "sessions/*/*/*/rollout-*.jsonl")),
         key=os.path.getmtime,
@@ -3196,6 +3326,7 @@ print(json.dumps({
     "agy_conversations": agy_convs,
     "codex_installed": codex_installed,
     "codex_sessions": codex_sessions_out,
+    "claude_sessions": claude_sessions_out,
 }, ensure_ascii=False))
 '''
 
@@ -3209,8 +3340,9 @@ def fetch_task_agent_transcripts(
     exec_mode: str = "agy_codex",
     created_at: str = "",
     limit_turns: int = 40,
+    claude_hints: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Fetch on-demand AGY & Codex conversation transcripts associated with a task from its target host."""
+    """Fetch on-demand AGY, Codex and Claude Code transcripts associated with a task from its target host."""
     cfg = get_host_config(host_id)
     req_json = json.dumps(
         {
@@ -3220,6 +3352,7 @@ def fetch_task_agent_transcripts(
             "exec_mode": exec_mode,
             "created_at": created_at,
             "limit_turns": max(8, min(120, int(limit_turns or 40))),
+            "claude_hints": claude_hints or [],
         },
         ensure_ascii=False,
     )

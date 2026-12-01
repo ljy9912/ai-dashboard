@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -19,6 +20,10 @@ import knowledge  # noqa: E402
 import memos  # noqa: E402
 import ssh_fleet  # noqa: E402
 
+
+
+# Commanders run with AGY_ROLE set, so their writes are attributed to them without --actor.
+DEFAULT_ACTOR = os.environ.get("AGY_ROLE", "").strip() or "user"
 
 def _print_json(data: object) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -1101,7 +1106,7 @@ def build_parser() -> argparse.ArgumentParser:
     t_u.add_argument("--detail-file", default=None, help="Read full Markdown report from file (or '-' for stdin)")
     t_u.add_argument("--choices-json", default=None)
     t_u.add_argument("--links-json", default=None)
-    t_u.add_argument("--actor", default="chief")
+    t_u.add_argument("--actor", default=DEFAULT_ACTOR)
     t_u.add_argument("--log-body", default=None)
     t_u.add_argument("--clear-dispatch", action="store_true")
     t_u.add_argument("--no-log", action="store_true")
@@ -1121,7 +1126,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     t_rep = t_sub.add_parser("reply", help="Post a formal Markdown reply to a user's question/comment")
     t_rep.add_argument("--id", required=True)
-    t_rep.add_argument("--actor", default="chief")
+    t_rep.add_argument("--actor", default=DEFAULT_ACTOR)
     t_rep.add_argument("--title", default="")
     t_rep.add_argument("--body", default=None)
     t_rep.add_argument("--body-file", default=None, help="Read Markdown reply body from file (or '-' for stdin)")
@@ -1134,7 +1139,7 @@ def build_parser() -> argparse.ArgumentParser:
     t_ch.add_argument("--id", required=True)
     t_ch.add_argument("--json", default=None, help="Choices JSON array string")
     t_ch.add_argument("--choices-json", default=None, help="Choices JSON array string")
-    t_ch.add_argument("--actor", default="chief")
+    t_ch.add_argument("--actor", default=DEFAULT_ACTOR)
     t_ch.add_argument("--prompt", default="")
     t_ch.add_argument("--prompt-file", default=None, help="Read Markdown decision prompt from file (or '-' for stdin)")
     t_ch.add_argument("--summary", default=None)
@@ -1163,7 +1168,7 @@ def build_parser() -> argparse.ArgumentParser:
     t_as.add_argument("--workdir", default=None, help="Optional target project workdir")
     t_as.add_argument("--note", default="", help="Optional handoff note")
     t_as.add_argument("--no-wake", action="store_true", help="Skip auto-waking target host commander")
-    t_as.add_argument("--actor", default="chief")
+    t_as.add_argument("--actor", default=DEFAULT_ACTOR)
     t_as.add_argument("--json", action="store_true")
     t_as.set_defaults(func=cmd_task_assign)
 
@@ -1176,7 +1181,7 @@ def build_parser() -> argparse.ArgumentParser:
     t_st.add_argument("id")
     t_st.add_argument("--status", default=None, choices=db.VALID_TASK_STATUSES)
     t_st.add_argument("--pinned", default=None, choices=["0", "1"])
-    t_st.add_argument("--actor", default="chief")
+    t_st.add_argument("--actor", default=DEFAULT_ACTOR)
     t_st.add_argument("--note", default="")
     t_st.add_argument("--json", action="store_true")
     t_st.set_defaults(func=cmd_task_status)
@@ -1186,7 +1191,7 @@ def build_parser() -> argparse.ArgumentParser:
     u_sub = u_p.add_subparsers(dest="action", required=True)
     u_add = u_sub.add_parser("add", help="Add a progress update event")
     u_add.add_argument("--id", required=True)
-    u_add.add_argument("--actor", default="chief")
+    u_add.add_argument("--actor", default=DEFAULT_ACTOR)
     u_add.add_argument("--kind", default="update", choices=db.VALID_EVENT_KINDS)
     u_add.add_argument("--title", default="")
     u_add.add_argument("--body", default=None)
