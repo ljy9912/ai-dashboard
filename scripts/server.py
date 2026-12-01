@@ -58,6 +58,7 @@ import live_codex  # noqa: E402
 import memos  # noqa: E402
 import net_monitor  # noqa: E402
 import sessions  # noqa: E402
+import workspace  # noqa: E402
 import ssh_fleet  # noqa: E402
 import ws_pty  # noqa: E402
 
@@ -858,6 +859,26 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, **NET_MONITOR.get_snapshot()})
                 return
 
+            if path == "/api/workspace":
+                ns = (qs.get("ns", [""])[0] or "").strip()
+                self._send_json({"ok": True, **workspace.status(ns)})
+                return
+
+            if path == "/api/workspace/pdf":
+                pdf = workspace.pdf_path((qs.get("ns", [""])[0] or "").strip())
+                if not pdf:
+                    self._send_error(HTTPStatus.NOT_FOUND, "该项目还没有编译出的 PDF")
+                    return
+                data = pdf.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Disposition", "inline; filename*=UTF-8''" + urllib.parse.quote(pdf.name))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
             if path == "/api/sessions":
                 items, cached_at = LIVE_CACHE.get(force=qs.get("refresh", ["0"])[0] == "1")
                 with closing(db.connect()) as conn:
@@ -1004,6 +1025,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                         "tasks": tasks,
                         "commanders": commanders,
                         "memos": memo_list,
+                        "workspaces": workspace.kinds([str(n["id"]) for n in namespaces]),
                         "resources": resources,
                         "projects": projects,
                         "unread_inbox": unread,
@@ -1840,6 +1862,19 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 LIVE_CACHE.get(force=True)
                 SSE_BROKER.publish("refresh", {"reason": "session_started", "session": res.get("session", "")})
                 self._send_json({"ok": True, **res}, status=201)
+                return
+
+            if path == "/api/workspace/compile":
+                ns = str(body.get("ns") or "").strip()
+                try:
+                    res = workspace.compile_pdf(ns)
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                except RuntimeError as exc:
+                    self._send_error(HTTPStatus.CONFLICT, str(exc))
+                    return
+                self._send_json({"ok": True, "ns": ns, "compile": res})
                 return
 
             if path.startswith("/api/sessions/") and path.endswith("/kill"):

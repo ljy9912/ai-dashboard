@@ -1007,6 +1007,33 @@
   }
   .net-mini-label { font-size: 10.5px; color: var(--text-subtle); font-weight: 700; letter-spacing: 0.03em; margin-bottom: 3px; }
   .net-svc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  /* ======================== Writing workspace ======================== */
+  .ns-kind { font-size: 11px; opacity: 0.75; margin-left: 2px; }
+  /* Several workspace blocks set display:flex, which would otherwise override the hidden attribute. */
+  #view-workspace [hidden] { display: none !important; }
+  body.in-workspace #hero-card { display: none; }
+  .ws-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .ws-sub { font-size: 12px; color: var(--text-subtle); font-weight: 500; font-family: var(--mono); }
+  .ws-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 7px 12px; margin-bottom: 10px; border-radius: var(--radius-sm); font-size: 12.5px;
+    background: var(--surface); border: 1px solid var(--border); }
+  .ws-bar.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .ws-bar.bad { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+  .ws-bar pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11px; white-space: pre-wrap; width: 100%; }
+  .ws-tasks { display: flex; flex-direction: column; margin-bottom: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
+  .ws-task-row { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--border); cursor: pointer; font-size: 12.5px; }
+  .ws-task-row:first-child { border-top: none; }
+  .ws-task-row:hover { background: var(--surface-2); }
+  .ws-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; height: max(560px, calc(100vh - 190px)); }
+  .ws-pane { min-width: 0; min-height: 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); position: relative; }
+  .ws-left { background: #0d1117; padding: 6px; }
+  .ws-term { width: 100%; height: 100%; }
+  .ws-right { background: var(--surface-2); }
+  .ws-right iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .ws-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 20px; font-size: 13px; color: var(--text-subtle); }
+  .ws-left .ws-placeholder { color: #8b949e; }
+  @media (max-width: 900px) { .ws-split { grid-template-columns: 1fr; height: auto; } .ws-pane { height: 70vh; } }
   /* ======================== Sessions workspace ======================== */
   .sess-group { margin-top: 6px; }
   .sess-group-sub { font-size: 12px; color: var(--text-subtle); font-weight: 500; }
@@ -3263,6 +3290,7 @@
   </section>
 
   <section id="view-sessions" style="display:none;"></section>
+  <section id="view-workspace" style="display:none;"></section>
   <section id="view-board"></section>
   <section id="view-digest" style="display:none;"></section>
   <section id="view-panorama" style="display:none;"></section>
@@ -5235,7 +5263,7 @@ function renderCodexPills(sessionNames, limit = 99) {
 function renderNamespaceBar() {
   const bar = document.getElementById("ns-bar");
   const nss = state.overview?.namespaces || [];
-  const nsSig = JSON.stringify([state.namespace, nss.map((n) => [n.id, n.name, n.color, n.counts?.pending_approval, n.counts?.blocked, n.counts?.new_replies])]);
+  const nsSig = JSON.stringify([state.namespace, state.overview?.workspaces || {}, nss.map((n) => [n.id, n.name, n.color, n.counts?.pending_approval, n.counts?.blocked, n.counts?.new_replies])]);
   if (nsSig === state.lastNsSig) return;
   state.lastNsSig = nsSig;
 
@@ -5248,7 +5276,7 @@ function renderNamespaceBar() {
     const attn = (ns.counts?.pending_approval || 0) + (ns.counts?.blocked || 0) + (ns.counts?.new_replies || 0);
     html += `<button class="ns-tab ${state.namespace === ns.id ? "active" : ""}" data-ns="${esc(ns.id)}" title="${esc(ns.description || ns.name)}">
       <span class="ns-dot" style="background:${esc(ns.color || "#4F7A9E")}"></span>
-      <span>${esc(ns.name)}</span>
+      <span>${esc(ns.name)}</span>${state.overview?.workspaces?.[ns.id] === "writing" ? `<span class="ns-kind" title="写作项目：点开是写作工作台">✎</span>` : ""}
       ${attn > 0 ? `<span class="ns-badge">${attn}</span>` : ""}
     </button>`;
   }
@@ -5262,6 +5290,8 @@ function renderNamespaceBar() {
       state.lastBoardSig = "";
       state.lastPanoramaSig = "";
       try { localStorage.setItem("cc_ns", state.namespace); } catch (e) {}
+      if (state.overview?.workspaces?.[state.namespace] === "writing") switchView("workspace");
+      else if (state.view === "workspace") switchView("board");
       fetchOverview(false);
       if (state.view === "digest") fetchDigest();
     });
@@ -6243,6 +6273,254 @@ setInterval(() => {
   if (state.view === "sessions" && document.visibilityState === "visible") fetchSessions(false);
 }, 8000);
 
+/* ======================== Writing workspace ======================== */
+// Left: the project's AGY writer session in an inline terminal. Right: the compiled PDF.
+// Built once per project; the 5 s overview refresh must not tear down the terminal.
+let wsState = {};
+
+function terminalWsUrl({ host, tmux, cols, rows }) {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const baseDir = window.location.pathname.endsWith("/")
+    ? window.location.pathname
+    : window.location.pathname.replace(/[^/]*$/, "");
+  const params = new URLSearchParams({ host, cols: String(cols), rows: String(rows) });
+  if (tmux) params.set("tmux", tmux);
+  return `${proto}//${window.location.host}${baseDir}api/ws/terminal?${params.toString()}`;
+}
+
+function unmountWorkspace() {
+  if (!wsState.ns) return;
+  clearInterval(wsState.timer);
+  const t = wsState.term;
+  if (t) {
+    try { t.ro?.disconnect(); } catch {}
+    try { t.ws?.close(); } catch {}
+    try { t.term?.dispose(); } catch {}
+  }
+  wsState = {};
+}
+
+function workspaceTasksHtml(tasks) {
+  if (!tasks.length) return `<div class="ws-task-row" style="cursor:default; color:var(--text-subtle);">这个项目还没有任务卡。需要研发总管帮忙（跑实验、改代码）时点「给总管派活」。</div>`;
+  return tasks.map((t) => `<div class="ws-task-row" data-ws-task="${esc(t.id)}">
+      <span class="badge ${esc(STATUS_META[t.status]?.cls || "b-archived")}">${esc(STATUS_META[t.status]?.label || t.status)}</span>
+      <code>${esc(t.id)}</code>
+      <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(t.title)}</span>
+      <span style="color:var(--text-subtle); font-size:11.5px;">${esc(relTime(t.updated_at))}</span>
+    </div>`).join("");
+}
+
+function renderWorkspace() {
+  const root = document.getElementById("view-workspace");
+  if (!root) return;
+  const ns = state.namespace;
+  if (!state.overview) {
+    root.innerHTML = `<div class="sess-empty">正在加载…</div>`;
+    return;
+  }
+  if (state.overview.workspaces?.[ns] !== "writing") {
+    setTimeout(() => switchView("board"), 0);
+    return;
+  }
+  const tasks = (state.overview.tasks || []).filter((t) => t.namespace === ns && t.status !== "archived");
+  if (wsState.ns === ns) {
+    const btn = document.getElementById("ws-tasks-btn");
+    if (btn) btn.textContent = `任务卡 (${tasks.length}) ${wsState.tasksOpen ? "▴" : "▾"}`;
+    const box = document.getElementById("ws-tasks");
+    if (box && wsState.tasksOpen) { box.innerHTML = workspaceTasksHtml(tasks); bindWorkspaceTaskRows(box); }
+    return;
+  }
+  unmountWorkspace();
+  wsState = { ns, tasksOpen: false, pdfMtime: 0, shownMtime: 0 };
+  const nsName = (state.overview.namespaces || []).find((n) => n.id === ns)?.name || ns;
+  root.innerHTML = `
+    <div class="ws-head">
+      <div class="section-title">✎ ${esc(nsName)} · 写作工作台 <span class="ws-sub" id="ws-sub"></span></div>
+      <div class="row-wrap" style="gap:8px;">
+        <button class="btn btn-sm has-ripple" id="ws-tasks-btn">任务卡 (${tasks.length}) ▾</button>
+        <button class="btn btn-sm has-ripple" id="ws-dispatch" title="需要跑实验、改代码时交给研发总管（Claude Code 执行）">给总管派活</button>
+        <button class="btn btn-sm has-ripple" id="ws-pdf-open" title="在新标签页打开当前 PDF">新标签打开 PDF</button>
+        <button class="btn btn-sm btn-primary has-ripple" id="ws-compile">编译</button>
+      </div>
+    </div>
+    <div id="ws-tasks" class="ws-tasks" hidden></div>
+    <div id="ws-notice" class="ws-bar" hidden></div>
+    <div class="ws-split">
+      <div class="ws-pane ws-left"><div class="ws-term" id="ws-term"></div><div class="ws-placeholder" id="ws-term-msg">正在接上写作会话…</div></div>
+      <div class="ws-pane ws-right"><iframe id="ws-pdf" title="PDF 预览"></iframe><div class="ws-placeholder" id="ws-pdf-msg" hidden></div></div>
+    </div>`;
+  document.getElementById("ws-tasks-btn").addEventListener("click", () => {
+    wsState.tasksOpen = !wsState.tasksOpen;
+    const box = document.getElementById("ws-tasks");
+    box.hidden = !wsState.tasksOpen;
+    if (wsState.tasksOpen) {
+      const list = (state.overview?.tasks || []).filter((t) => t.namespace === ns && t.status !== "archived");
+      box.innerHTML = workspaceTasksHtml(list);
+      bindWorkspaceTaskRows(box);
+    }
+    renderWorkspace();
+  });
+  document.getElementById("ws-dispatch").addEventListener("click", () => openQuestionModal({ host: LOCAL_HOST_ID }));
+  document.getElementById("ws-pdf-open").addEventListener("click", () => {
+    if (wsState.pdfMtime) window.open(`api/workspace/pdf?ns=${encodeURIComponent(ns)}&v=${wsState.pdfMtime}`, "_blank");
+  });
+  document.getElementById("ws-compile").addEventListener("click", () => compileWorkspace());
+  refreshWorkspaceStatus();
+  wsState.timer = setInterval(refreshWorkspaceStatus, 4000);
+}
+
+function bindWorkspaceTaskRows(box) {
+  box.querySelectorAll("[data-ws-task]").forEach((row) => row.addEventListener("click", () => openDetail(row.dataset.wsTask)));
+}
+
+function showWorkspacePdf(mtime) {
+  const frame = document.getElementById("ws-pdf");
+  if (!frame || !wsState.ns) return;
+  wsState.shownMtime = mtime;
+  frame.src = `api/workspace/pdf?ns=${encodeURIComponent(wsState.ns)}&v=${mtime}#navpanes=0&view=FitH`;
+  const notice = document.getElementById("ws-notice");
+  if (notice && notice.dataset.kind === "pdf") notice.hidden = true;
+}
+
+function setWorkspaceNotice(kind, html, cls = "") {
+  const notice = document.getElementById("ws-notice");
+  if (!notice) return;
+  notice.dataset.kind = kind;
+  notice.className = `ws-bar ${cls}`;
+  notice.innerHTML = html;
+  notice.hidden = false;
+  notice.querySelector("[data-ws-reload]")?.addEventListener("click", () => showWorkspacePdf(wsState.pdfMtime));
+  notice.querySelector("[data-ws-dismiss]")?.addEventListener("click", () => { notice.hidden = true; });
+}
+
+async function refreshWorkspaceStatus() {
+  const ns = wsState.ns;
+  if (!ns || state.view !== "workspace") return;
+  let st;
+  try {
+    const res = await fetch(`api/workspace?ns=${encodeURIComponent(ns)}`);
+    st = await res.json();
+    if (!st.ok) return;
+  } catch { return; }
+  if (wsState.ns !== ns) return;
+  wsState.status = st;
+  const sub = document.getElementById("ws-sub");
+  if (sub) sub.textContent = `${st.main_tex} · ${st.engine}${st.pdf_mtime ? ` · PDF ${relTime(new Date(st.pdf_mtime * 1000).toISOString())}` : ""}`;
+  const compileBtn = document.getElementById("ws-compile");
+  if (compileBtn && !wsState.compiling) { compileBtn.disabled = Boolean(st.compiling); compileBtn.textContent = st.compiling ? "编译中…" : "编译"; }
+
+  const pdfMsg = document.getElementById("ws-pdf-msg");
+  if (!st.pdf_mtime) {
+    if (pdfMsg) { pdfMsg.hidden = false; pdfMsg.textContent = `还没有 ${st.pdf}，点右上角「编译」生成。`; }
+  } else {
+    if (pdfMsg) pdfMsg.hidden = true;
+    if (!wsState.shownMtime) showWorkspacePdf(st.pdf_mtime);
+    else if (st.pdf_mtime !== wsState.shownMtime && st.pdf_mtime !== wsState.pdfMtime) {
+      // Reloading the viewer jumps back to page 1, so let the owner choose when.
+      setWorkspaceNotice("pdf", `<span>PDF 已重新编译（${esc(new Date(st.pdf_mtime * 1000).toLocaleTimeString())}）</span>
+        <span class="row-wrap" style="gap:6px;"><button class="btn btn-xs btn-primary" data-ws-reload="1">刷新 PDF</button><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">稍后</button></span>`, "warn");
+    }
+  }
+  wsState.pdfMtime = st.pdf_mtime;
+
+  if (!wsState.term && !wsState.starting) {
+    if (st.session_running) {
+      mountWorkspaceTerminal(st.session);
+    } else {
+      wsState.starting = true;
+      const msg = document.getElementById("ws-term-msg");
+      if (msg) msg.textContent = `正在为 ${ns} 启动 AGY 写作会话…`;
+      try {
+        await postJson("api/sessions", { kind: "writer", name: st.session, cwd: st.path });
+        if (wsState.ns === ns) mountWorkspaceTerminal(st.session);
+      } catch (err) {
+        if (msg) msg.textContent = `启动写作会话失败：${err.message}`;
+      } finally {
+        if (wsState.ns === ns) wsState.starting = false;
+      }
+    }
+  }
+}
+
+function mountWorkspaceTerminal(session) {
+  const el = document.getElementById("ws-term");
+  if (!el || typeof window.Terminal !== "function") return;
+  document.getElementById("ws-term-msg")?.setAttribute("hidden", "");
+  const term = new window.Terminal({
+    cursorBlink: true,
+    fontSize: termMgr.fontSize,
+    fontFamily: '"JetBrains Mono", "Cascadia Code", Menlo, Monaco, Consolas, monospace',
+    scrollback: 4000,
+    theme: XTERM_THEME,
+  });
+  const fit = window.FitAddon ? new window.FitAddon.FitAddon() : null;
+  if (fit) term.loadAddon(fit);
+  term.open(el);
+  try { fit?.fit(); } catch {}
+  const holder = { term, fit, ws: null, ro: null, session };
+  wsState.term = holder;
+  const sendSize = () => {
+    if (holder.ws?.readyState === WebSocket.OPEN) {
+      holder.ws.send("\x00" + JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+    }
+  };
+  const connect = () => {
+    const ws = new WebSocket(terminalWsUrl({ host: LOCAL_HOST_ID, tmux: session, cols: term.cols, rows: term.rows }));
+    ws.binaryType = "arraybuffer";
+    holder.ws = ws;
+    ws.onopen = () => { sendSize(); term.focus(); };
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data));
+      else if (typeof ev.data === "string" && !ev.data.startsWith("\x00")) term.write(ev.data);
+    };
+    ws.onclose = () => {
+      if (holder.ws !== ws || wsState.term !== holder) return;
+      term.writeln("\r\n\x1b[90m[连接已断开，按回车重新连接；会话本身仍在后台运行]\x1b[0m");
+      holder.ws = null;
+    };
+  };
+  term.onData((data) => {
+    if (holder.ws?.readyState === WebSocket.OPEN) holder.ws.send(data);
+    else if (!holder.ws && data === "\r") connect();
+  });
+  term.onResize(sendSize);
+  if (typeof ResizeObserver === "function") {
+    holder.ro = new ResizeObserver(() => { try { fit?.fit(); } catch {} });
+    holder.ro.observe(el);
+  }
+  connect();
+}
+
+async function compileWorkspace() {
+  const ns = wsState.ns;
+  const btn = document.getElementById("ws-compile");
+  if (!ns || !btn) return;
+  wsState.compiling = true;
+  btn.disabled = true;
+  btn.textContent = "编译中…";
+  setWorkspaceNotice("compile", `<span>正在编译 ${esc(wsState.status?.main_tex || "")}…</span>`);
+  try {
+    const res = await postJson("api/workspace/compile", { ns });
+    const c = res.compile;
+    if (wsState.ns !== ns) return;
+    if (c.ok) {
+      setWorkspaceNotice("compile", `<span>✓ 编译完成（${c.seconds}s）</span><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button>`);
+      const st = await (await fetch(`api/workspace?ns=${encodeURIComponent(ns)}`)).json();
+      if (st.pdf_mtime) { wsState.pdfMtime = st.pdf_mtime; showWorkspacePdf(st.pdf_mtime); }
+      setTimeout(() => { const n = document.getElementById("ws-notice"); if (n?.dataset.kind === "compile") n.hidden = true; }, 4000);
+    } else {
+      const detail = (c.errors.length ? c.errors.join("\n") + "\n\n" : "") + c.log_tail;
+      setWorkspaceNotice("compile", `<span>✕ 编译失败（${c.seconds}s）：${esc(c.errors[0] || "见下方日志")}</span>
+        <button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button><pre>${esc(detail)}</pre>`, "bad");
+    }
+  } catch (err) {
+    setWorkspaceNotice("compile", `<span>✕ 编译请求失败：${esc(err.message)}</span><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button>`, "bad");
+  } finally {
+    wsState.compiling = false;
+    if (wsState.ns === ns) { btn.disabled = false; btn.textContent = "编译"; }
+  }
+}
+
 function switchView(v) {
   state.view = v;
   try { localStorage.setItem("cc_view", v); } catch (e) {}
@@ -6254,10 +6532,15 @@ function switchView(v) {
 }
 
 function renderCurrentView(force = false) {
+  if (state.view !== "workspace") unmountWorkspace();
+  // The workspace wants the full height for the terminal and the PDF.
+  document.body.classList.toggle("in-workspace", state.view === "workspace");
   document.getElementById("view-sessions").style.display = state.view === "sessions" ? "" : "none";
-  if (state.view === "sessions") {
+  document.getElementById("view-workspace").style.display = state.view === "workspace" ? "" : "none";
+  if (state.view === "sessions" || state.view === "workspace") {
     ["board", "digest", "panorama", "fleet"].forEach((v) => { document.getElementById(`view-${v}`).style.display = "none"; });
-    renderSessions(force);
+    if (state.view === "sessions") renderSessions(force);
+    else renderWorkspace();
     return;
   }
   if (!state.overview) return;
@@ -7232,6 +7515,29 @@ function closeTermTab(id) {
   updateTermStatusBar();
 }
 
+const XTERM_THEME = {
+  background: "#0d1117",
+  foreground: "#e6edf3",
+  cursor: "#58a6ff",
+  selectionBackground: "rgba(88, 166, 255, 0.35)",
+  black: "#484f58",
+  red: "#ff7b72",
+  green: "#3fb950",
+  yellow: "#d29922",
+  blue: "#58a6ff",
+  magenta: "#bc8cff",
+  cyan: "#39c5cf",
+  white: "#b1bac4",
+  brightBlack: "#6e7681",
+  brightRed: "#ffa198",
+  brightGreen: "#56d364",
+  brightYellow: "#e3b341",
+  brightBlue: "#79c0ff",
+  brightMagenta: "#d2a8ff",
+  brightCyan: "#56d4dd",
+  brightWhite: "#f0f6fc",
+};
+
 function openLiveTerminal(opts = {}) {
   const host = opts.host || document.getElementById("term-host-select")?.value || LOCAL_HOST_ID;
   const tmux = (opts.tmux || "").trim();
@@ -7275,28 +7581,7 @@ function openLiveTerminal(opts = {}) {
     fontSize: termMgr.fontSize,
     fontFamily: '"JetBrains Mono", "Cascadia Code", Menlo, Monaco, Consolas, monospace',
     scrollback: 4000,
-    theme: {
-      background: "#0d1117",
-      foreground: "#e6edf3",
-      cursor: "#58a6ff",
-      selectionBackground: "rgba(88, 166, 255, 0.35)",
-      black: "#484f58",
-      red: "#ff7b72",
-      green: "#3fb950",
-      yellow: "#d29922",
-      blue: "#58a6ff",
-      magenta: "#bc8cff",
-      cyan: "#39c5cf",
-      white: "#b1bac4",
-      brightBlack: "#6e7681",
-      brightRed: "#ffa198",
-      brightGreen: "#56d364",
-      brightYellow: "#e3b341",
-      brightBlue: "#79c0ff",
-      brightMagenta: "#d2a8ff",
-      brightCyan: "#56d4dd",
-      brightWhite: "#f0f6fc",
-    },
+    theme: XTERM_THEME,
   });
   const fitAddon = window.FitAddon ? new window.FitAddon.FitAddon() : null;
   if (fitAddon) term.loadAddon(fitAddon);
@@ -9488,6 +9773,7 @@ document.addEventListener("keydown", (e) => {
   if (document.getElementById("modal-ssh-console")?.classList.contains("open")) {
     return;
   }
+  if (document.activeElement?.closest?.("#ws-term")) return;
   const tag = (document.activeElement?.tagName || "").toUpperCase();
   const inField = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable;
 
@@ -10793,7 +11079,7 @@ document.getElementById("btn-detail-delete")?.addEventListener("click", (e) => {
 
 document.getElementById("btn-desktop-notify")?.addEventListener("click", toggleDesktopNotify);
 applyDesktopNotify(state.desktopNotify);
-if (!document.querySelector(`.view-tab[data-view="${state.view}"]`)) state.view = "sessions";
+if (state.view !== "workspace" && !document.querySelector(`.view-tab[data-view="${state.view}"]`)) state.view = "sessions";
 document.querySelectorAll(".view-tab").forEach((x) => x.classList.toggle("active", x.dataset.view === state.view));
 renderCurrentView(true);
 if (state.view === "sessions") fetchSessions(true);

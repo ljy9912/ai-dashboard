@@ -300,8 +300,7 @@ def init_db(db_path: Path | None = None) -> Path:
             conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA_SQL)
         _migrate_schema(conn)
-        for key, label in (("general", "通用"), ("work", "工作项目")):
-            ensure_namespace(conn, key, label)
+        ensure_namespace(conn, "general", "通用")
     finally:
         conn.close()
     return path
