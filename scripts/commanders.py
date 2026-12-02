@@ -106,7 +106,30 @@ def ensure(task_id: str, *, reason: str = "") -> dict[str, Any]:
                           title="启动专属研发总管", body=f"会话 {session}（{owner}）在 {workdir} 接手这张任务卡。"
                           + (f" 触发：{reason}" if reason else ""))
         conn.commit()
+        threading.Thread(target=_watch_trust_prompt, args=(task_id, session, workdir), daemon=True).start()
         return {"ok": True, "session": session, "owner": owner, "started": True}
+
+
+def _watch_trust_prompt(task_id: str, session: str, workdir: str) -> None:
+    """agy stops at "Do you trust the contents of this project?" in a directory it has not seen.
+    The commander cannot answer that itself, so tell the owner on the task card instead of
+    letting the task sit silently."""
+    for _ in range(20):
+        time.sleep(1.5)
+        try:
+            screen = subprocess.run(["tmux", "capture-pane", "-p", "-t", f"={session}:"], capture_output=True,
+                                    text=True, errors="replace", timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            return
+        if "trust the contents of this project" in screen:
+            with closing(db.connect()) as conn:
+                db.log_task_event(conn, task_id=task_id, actor="system", kind="alert", title="总管在等目录信任确认",
+                                  body=f"agy 第一次进入 {workdir}，停在“是否信任此目录”。到「会话」页打开 {session}，"
+                                       "确认是你的项目后按回车（默认选中 Yes），总管就会开始工作。")
+                conn.commit()
+            return
+        if "? for shortcuts" in screen or "esc to cancel" in screen:
+            return
 
 
 def ensure_async(task_id: str, *, reason: str = "", on_done=None) -> None:

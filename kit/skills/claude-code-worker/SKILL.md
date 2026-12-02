@@ -10,7 +10,7 @@ description: 在本机 tmux 中启动、联系与核对 Claude Code 会话，把
 ```sh
 tools="$HOME/.gemini/config/skills/claude-code-worker/scripts"
 # 1. 先绑定，再拉起：会话名写进任务卡，完成通知才能送到你这里
-cc task upsert --id APP-1 --owner dev-commander --session claude-app1
+cc task upsert --id APP-1 --owner "$AGY_ROLE" --session claude-app1
 # 2. 在项目目录启动 Claude Code，第一条消息写清目标、范围、验收标准和汇报格式
 "$tools/claude_spawn.sh" claude-app1 /path/to/project "任务 APP-1：……验收：……完成后用一段话汇报改了哪些文件、测试结果和遗留问题"
 ```

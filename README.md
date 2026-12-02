@@ -49,6 +49,8 @@ cc bus send --to dev-commander --kind dispatch --task APP-1 --summary "请核验
 
 登录项位于 ~/Library/LaunchAgents/com.agy.command-center.plist。./stop.sh 停止本次服务，./start.sh 可再次启动；要取消后续登录自启，先停止，再将该 plist 移到自己的备份目录。
 
+Linux 上 ./start.sh 把看板注册为 systemd 用户服务 `agy-command-center.service`（开机自启，异常退出 3 秒后自动拉起，日志仍写 data/server.log），所以关掉启动它的终端或编辑器不影响看板。./stop.sh 只停这个服务，不影响 tmux 里的 agy、Claude 会话。不想用 systemd 时设环境变量 `CC_NO_SYSTEMD=1` 再启动；要取消开机自启运行 `systemctl --user disable agy-command-center.service`。
+
 ## 常见问题
 
 - **找不到 python3 或 tmux**。运行 `brew install python tmux`，再分别用 `python3 --version` 和 `tmux -V` 检查。启动器支持 Apple Silicon 和 Intel 的 Homebrew 目录。首次使用请在 Mac 图形桌面的终端运行安装器。
