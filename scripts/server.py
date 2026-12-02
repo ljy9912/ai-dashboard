@@ -864,6 +864,21 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, **workspace.status(ns)})
                 return
 
+            if path == "/api/workspace/settings":
+                ns = (qs.get("ns", [""])[0] or "").strip()
+                self._send_json({"ok": True, **workspace.settings(ns)})
+                return
+
+            if path == "/api/workspace/scan":
+                # Documents under a directory the owner is about to make a project.
+                target = Path(os.path.expanduser((qs.get("path", [""])[0] or "").strip() or "~"))
+                if not target.is_dir():
+                    self._send_error(HTTPStatus.NOT_FOUND, f"目录不存在: {target}")
+                    return
+                self._send_json({"ok": True, "path": str(target.resolve()),
+                                 "candidates": workspace.tex_roots(target.resolve())})
+                return
+
             if path == "/api/workspace/pdf":
                 pdf = workspace.pdf_path((qs.get("ns", [""])[0] or "").strip())
                 if not pdf:
@@ -1862,6 +1877,24 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 LIVE_CACHE.get(force=True)
                 SSE_BROKER.publish("refresh", {"reason": "session_started", "session": res.get("session", "")})
                 self._send_json({"ok": True, **res}, status=201)
+                return
+
+            if path == "/api/workspace/settings":
+                try:
+                    res = workspace.save_settings(
+                        str(body.get("ns") or "").strip(),
+                        name=str(body["name"]) if "name" in body else None,
+                        path=str(body.get("path") or ""),
+                        kind=str(body.get("kind") or "auto"),
+                        main_tex=str(body.get("main_tex") or ""),
+                        color=str(body.get("color") or ""),
+                        create=bool(body.get("create")),
+                    )
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                SSE_BROKER.publish("refresh", {"reason": "project_settings", "ns": res["ns"]})
+                self._send_json({"ok": True, **res})
                 return
 
             if path == "/api/workspace/agent":

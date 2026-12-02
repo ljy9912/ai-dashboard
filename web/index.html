@@ -1009,6 +1009,10 @@
   .net-svc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
   /* ======================== Writing workspace ======================== */
   .ns-kind { font-size: 11px; opacity: 0.75; margin-left: 2px; }
+  .project-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 8px 12px; font-size: 12.5px;
+    border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+  .project-bar[hidden] { display: none; }
+  .project-bar code { font-family: var(--mono); }
   /* Several workspace blocks set display:flex, which would otherwise override the hidden attribute. */
   #view-workspace [hidden] { display: none !important; }
   body.in-workspace #hero-card { display: none; }
@@ -3319,6 +3323,7 @@
 
   <section id="view-sessions" style="display:none;"></section>
   <section id="view-workspace" style="display:none;"></section>
+  <div id="project-bar" class="project-bar" hidden></div>
   <section id="view-board"></section>
   <section id="view-digest" style="display:none;"></section>
   <section id="view-panorama" style="display:none;"></section>
@@ -3474,6 +3479,47 @@
     <div class="row-between" style="justify-content:flex-end;">
       <button class="btn" onclick="closeModal('modal-session-new')">取消</button>
       <button class="btn btn-primary has-ripple" id="btn-submit-session">启动并打开</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-project-settings">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="row-between">
+      <div style="font-size:16px; font-weight:700;" id="ps-title">项目设置</div>
+      <button class="btn btn-sm btn-ghost" onclick="closeModal('modal-project-settings')">✕</button>
+    </div>
+    <div class="field">
+      <label>项目目录</label>
+      <input id="ps-path" type="text" list="ps-path-list" placeholder="~/my-paper" style="font-family:var(--mono);" />
+      <datalist id="ps-path-list"></datalist>
+    </div>
+    <div class="row-wrap" style="gap:10px;">
+      <div class="field" style="flex:1; min-width:160px;">
+        <label>名称（顶部标签上显示）</label>
+        <input id="ps-name" type="text" placeholder="如 rss-mk" />
+      </div>
+      <div class="field" style="width:190px;" id="ps-id-field">
+        <label>项目 ID（英文，建好后不能改）</label>
+        <input id="ps-id" type="text" placeholder="如 rss-mk" style="font-family:var(--mono);" />
+      </div>
+    </div>
+    <div class="field">
+      <label>类型</label>
+      <select id="ps-kind">
+        <option value="auto">自动识别（根目录有编译过的论文就当写作项目）</option>
+        <option value="writing">写作：左边 agy 写作 agent，右边 PDF</option>
+        <option value="code">代码：任务看板，派给研发总管和 Claude Code</option>
+      </select>
+    </div>
+    <div class="field" id="ps-main-field">
+      <label>主文件（右边显示它编译出的 PDF）</label>
+      <select id="ps-main" style="font-family:var(--mono);"></select>
+      <div style="font-size:11.5px; color:var(--text-subtle); margin-top:4px;" id="ps-main-hint"></div>
+    </div>
+    <div class="row-between" style="justify-content:flex-end;">
+      <button class="btn" onclick="closeModal('modal-project-settings')">取消</button>
+      <button class="btn btn-primary has-ripple" id="btn-ps-save">保存</button>
     </div>
   </div>
 </div>
@@ -5308,7 +5354,7 @@ function renderNamespaceBar() {
       ${attn > 0 ? `<span class="ns-badge">${attn}</span>` : ""}
     </button>`;
   }
-  html += `<button class="ns-add-btn" id="btn-open-ns">＋ 新建 Namespace</button>`;
+  html += `<button class="ns-add-btn" id="btn-open-ns" title="选一个目录，建成写作或代码项目">＋ 新建项目</button>`;
   bar.innerHTML = html;
 
   bar.querySelectorAll(".ns-tab").forEach((btn) => {
@@ -5318,13 +5364,14 @@ function renderNamespaceBar() {
       state.lastBoardSig = "";
       state.lastPanoramaSig = "";
       try { localStorage.setItem("cc_ns", state.namespace); } catch (e) {}
+      // A project tab means "go to this project": its workspace, or the task board for code projects.
       if (state.overview?.workspaces?.[state.namespace] === "writing") switchView("workspace");
-      else if (state.view === "workspace") switchView("board");
+      else if (state.view === "workspace" || state.view === "sessions") switchView("board");
       fetchOverview(false);
       if (state.view === "digest") fetchDigest();
     });
   });
-  document.getElementById("btn-open-ns")?.addEventListener("click", openNsModal);
+  document.getElementById("btn-open-ns")?.addEventListener("click", () => openProjectSettings(null));
 }
 
 function renderStatsAndDomains() {
@@ -6366,6 +6413,7 @@ function renderWorkspace() {
         <button class="btn btn-sm has-ripple" id="ws-tasks-btn">任务卡 (${tasks.length}) ▾</button>
         <button class="btn btn-sm has-ripple" id="ws-dispatch" title="需要跑实验、改代码时交给研发总管（Claude Code 执行）">给总管派活</button>
         <button class="btn btn-sm has-ripple" id="ws-pdf-open" title="在新标签页打开当前 PDF">新标签打开 PDF</button>
+        <button class="btn btn-sm has-ripple" id="ws-settings" title="改目录、主文件，或把这个项目切换成代码项目">⚙ 设置</button>
         <button class="btn btn-sm has-ripple" id="ws-focus" title="隐藏看板顶栏，把整个窗口留给终端和 PDF；配合浏览器 F11 全屏效果最好"></button>
         <button class="btn btn-sm btn-primary has-ripple" id="ws-compile">编译</button>
       </div>
@@ -6397,6 +6445,7 @@ function renderWorkspace() {
     if (wsState.pdfMtime) window.open(`api/workspace/pdf?ns=${encodeURIComponent(ns)}&v=${wsState.pdfMtime}`, "_blank");
   });
   document.getElementById("ws-compile").addEventListener("click", () => compileWorkspace());
+  document.getElementById("ws-settings").addEventListener("click", () => openProjectSettings(ns));
   refreshWorkspaceStatus();
   wsState.timer = setInterval(refreshWorkspaceStatus, 4000);
 }
@@ -6749,6 +6798,152 @@ async function compileWorkspace() {
   }
 }
 
+/* ======================== Project settings (directory, kind, main file) ======================== */
+let psState = { ns: "", create: false, idEdited: false, scanSeq: 0 };
+
+function projectPathFor(ns) {
+  return (state.overview?.projects || []).find((p) => p.namespace === ns && (p.host || LOCAL_HOST_ID) === LOCAL_HOST_ID)?.path || "";
+}
+
+function fillProjectMainSelect(candidates, current, kind) {
+  const sel = document.getElementById("ps-main");
+  const list = candidates || [];
+  psState.candidates = list;
+  sel.innerHTML = `<option value="">（自动选择：${kind === "writing" ? "最近编译过的那个" : "根目录里编译过的那个"}）</option>` +
+    list.map((c) => `<option value="${esc(c.path)}">${esc(c.path)}  ·  ${esc(c.class)}${c.built ? "" : "  ·  未编译"}</option>`).join("");
+  sel.value = list.some((c) => c.path === current) ? current : "";
+  document.getElementById("ps-main-hint").textContent = list.length
+    ? `在目录里找到 ${list.length} 个可编译的文档（已排除 standalone 图片）。一个仓库里有多篇论文时，在这里切换当前这篇。`
+    : "目录里没有找到带 \\documentclass 的 .tex 文件。";
+}
+
+function syncProjectKindUi() {
+  const kind = document.getElementById("ps-kind").value;
+  document.getElementById("ps-main-field").style.display = kind === "code" ? "none" : "";
+}
+
+async function scanProjectDir() {
+  const path = document.getElementById("ps-path").value.trim();
+  if (!path) return;
+  const seq = ++psState.scanSeq;
+  const hint = document.getElementById("ps-main-hint");
+  hint.textContent = "正在扫描目录…";
+  try {
+    const res = await fetch(`api/workspace/scan?path=${encodeURIComponent(path)}`);
+    const data = await res.json();
+    if (seq !== psState.scanSeq) return;
+    if (!data.ok) { fillProjectMainSelect([], "", ""); hint.textContent = data.error || "目录不存在"; return; }
+    fillProjectMainSelect(data.candidates, document.getElementById("ps-main").value, document.getElementById("ps-kind").value);
+  } catch (err) {
+    if (seq === psState.scanSeq) hint.textContent = `扫描失败：${err.message}`;
+  }
+}
+
+async function openProjectSettings(ns = null) {
+  psState = { ns: ns || "", create: !ns, idEdited: false, scanSeq: 0 };
+  document.getElementById("ps-title").textContent = ns ? "项目设置" : "新建项目";
+  document.getElementById("ps-id-field").style.display = ns ? "none" : "";
+  document.getElementById("ps-id").value = "";
+  const paths = new Set((state.overview?.projects || []).filter((p) => (p.host || LOCAL_HOST_ID) === LOCAL_HOST_ID).map((p) => shortPath(p.path)));
+  document.getElementById("ps-path-list").innerHTML = [...paths].sort().map((p) => `<option value="${esc(p)}"></option>`).join("");
+  document.getElementById("btn-ps-save").textContent = ns ? "保存" : "创建";
+  if (!ns) {
+    document.getElementById("ps-path").value = "";
+    document.getElementById("ps-name").value = "";
+    document.getElementById("ps-kind").value = "auto";
+    fillProjectMainSelect([], "", "auto");
+    document.getElementById("ps-main-hint").textContent = "填好目录后会列出里面的论文。";
+    syncProjectKindUi();
+    openModal("modal-project-settings");
+    setTimeout(() => document.getElementById("ps-path").focus(), 50);
+    return;
+  }
+  openModal("modal-project-settings");
+  document.getElementById("ps-main-hint").textContent = "正在读取…";
+  try {
+    const res = await fetch(`api/workspace/settings?ns=${encodeURIComponent(ns)}`);
+    const st = await res.json();
+    if (!st.ok) throw new Error(st.error || "读取失败");
+    document.getElementById("ps-path").value = st.path ? shortPath(st.path) : "";
+    document.getElementById("ps-name").value = st.name || ns;
+    document.getElementById("ps-kind").value = st.setting || "auto";
+    fillProjectMainSelect(st.candidates, st.main_override, st.setting);
+    syncProjectKindUi();
+  } catch (err) {
+    document.getElementById("ps-main-hint").textContent = `读取失败：${err.message}`;
+  }
+}
+
+document.getElementById("ps-kind")?.addEventListener("change", () => {
+  syncProjectKindUi();
+  fillProjectMainSelect(psState.candidates, document.getElementById("ps-main").value, document.getElementById("ps-kind").value);
+});
+document.getElementById("ps-path")?.addEventListener("change", () => {
+  if (psState.create) {
+    const base = document.getElementById("ps-path").value.trim().replace(/\/+$/, "").split("/").pop() || "";
+    const id = base.replace(/[^a-zA-Z0-9_-]/g, "-").replace(/^[-_]+/, "").slice(0, 32);
+    if (!psState.idEdited) document.getElementById("ps-id").value = id;
+    if (!document.getElementById("ps-name").value.trim()) document.getElementById("ps-name").value = base;
+  }
+  scanProjectDir();
+});
+document.getElementById("ps-id")?.addEventListener("input", () => { psState.idEdited = true; });
+document.getElementById("btn-ps-save")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const ns = psState.create ? document.getElementById("ps-id").value.trim() : psState.ns;
+  const kind = document.getElementById("ps-kind").value;
+  const payload = {
+    ns,
+    create: psState.create,
+    name: document.getElementById("ps-name").value.trim() || ns,
+    path: document.getElementById("ps-path").value.trim(),
+    kind,
+    main_tex: kind === "code" ? "" : document.getElementById("ps-main").value,
+  };
+  if (psState.create) {
+    if (!ns) { toast("请填项目 ID（英文、数字、- 或 _）", "!"); return; }
+    if (!payload.path) { toast("请填项目目录", "!"); return; }
+    payload.color = NS_PALETTE[(state.overview?.namespaces || []).length % NS_PALETTE.length];
+  }
+  btn.disabled = true;
+  try {
+    const res = await postJson("api/workspace/settings", payload);
+    closeModal("modal-project-settings");
+    toast(psState.create ? `已创建项目 ${res.name}` : `已保存 ${res.name}（${res.kind === "writing" ? "写作" : "代码"}项目）`);
+    // Rebuild the workspace so a new main file or directory takes effect.
+    unmountWorkspace();
+    state.namespace = ns;
+    try { localStorage.setItem("cc_ns", ns); } catch {}
+    state.lastNsSig = "";
+    await fetchOverview(true);
+    switchView(res.kind === "writing" ? "workspace" : (state.view === "workspace" ? "board" : state.view));
+  } catch (err) {
+    toast(`保存失败: ${err.message}`, "!");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function renderProjectBar() {
+  const bar = document.getElementById("project-bar");
+  if (!bar) return;
+  const ns = state.namespace;
+  if (state.view !== "board" || !ns || ns === "all" || !state.overview) { bar.hidden = true; return; }
+  const kind = state.overview.workspaces?.[ns] || "code";
+  const path = projectPathFor(ns);
+  const sig = JSON.stringify([ns, kind, path]);
+  if (bar.dataset.sig === sig && !bar.hidden) return;
+  bar.dataset.sig = sig;
+  bar.hidden = false;
+  bar.innerHTML = `<span>${path ? `📁 <code>${esc(shortPath(path))}</code>` : "这个项目还没有绑定目录"}</span>
+    <span class="badge b-archived">${kind === "writing" ? "✎ 写作项目" : "代码项目"}</span>
+    <span style="flex:1;"></span>
+    ${kind === "writing" ? `<button class="btn btn-sm has-ripple" data-pb-workspace="1">打开写作工作台</button>` : ""}
+    <button class="btn btn-sm has-ripple" data-pb-settings="1">⚙ 项目设置${path ? "" : "（设置目录）"}</button>`;
+  bar.querySelector("[data-pb-settings]")?.addEventListener("click", () => openProjectSettings(ns));
+  bar.querySelector("[data-pb-workspace]")?.addEventListener("click", () => switchView("workspace"));
+}
+
 function switchView(v) {
   state.view = v;
   try { localStorage.setItem("cc_view", v); } catch (e) {}
@@ -6761,6 +6956,7 @@ function switchView(v) {
 
 function renderCurrentView(force = false) {
   if (state.view !== "workspace") unmountWorkspace();
+  renderProjectBar();
   // The workspace wants the full height for the terminal and the PDF.
   document.body.classList.toggle("in-workspace", state.view === "workspace");
   document.getElementById("view-sessions").style.display = state.view === "sessions" ? "" : "none";
