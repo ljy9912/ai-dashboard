@@ -1864,11 +1864,34 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, **res}, status=201)
                 return
 
+            if path == "/api/workspace/agent":
+                try:
+                    res = workspace.create_agent(str(body.get("ns") or "").strip(), str(body.get("label") or ""))
+                except (ValueError, FileNotFoundError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                except (RuntimeError, subprocess.SubprocessError) as exc:
+                    self._send_error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+                    return
+                LIVE_CACHE.get(force=True)
+                SSE_BROKER.publish("refresh", {"reason": "session_started", "session": res["session"]})
+                self._send_json({"ok": True, **res}, status=201)
+                return
+
+            if path == "/api/workspace/agent/label":
+                try:
+                    workspace.set_label(str(body.get("session") or ""), str(body.get("label") or ""))
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"ok": True})
+                return
+
             if path == "/api/workspace/compile":
                 ns = str(body.get("ns") or "").strip()
                 try:
                     res = workspace.compile_pdf(ns)
-                except ValueError as exc:
+                except (ValueError, FileNotFoundError) as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                     return
                 except RuntimeError as exc:

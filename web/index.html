@@ -1040,8 +1040,22 @@
   .ws-split.dragging { cursor: col-resize; user-select: none; }
   .ws-split.dragging iframe { pointer-events: none; }
   .ws-pane { min-width: 0; min-height: 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); position: relative; }
-  .ws-left { background: #0d1117; padding: 4px 2px 2px 6px; }
-  .ws-term { width: 100%; height: 100%; }
+  .ws-left { background: #0d1117; padding: 4px 2px 2px 6px; display: flex; flex-direction: column; }
+  .ws-term { flex: 1; min-height: 0; position: relative; }
+  .ws-term-one { position: absolute; inset: 0; }
+  .ws-agent-tabs { display: flex; align-items: center; gap: 4px; padding: 2px 4px 6px 0; overflow-x: auto; flex-shrink: 0; }
+  .ws-agent-tabs:empty { display: none; }
+  .ws-agent-tab, .ws-agent-add { display: inline-flex; align-items: center; gap: 6px; padding: 3px 5px 3px 9px; border-radius: 6px;
+    font-size: 12px; white-space: nowrap; cursor: pointer; user-select: none;
+    background: #161b22; color: #8b949e; border: 1px solid #30363d; }
+  .ws-agent-tab:hover, .ws-agent-add:hover { color: #e6edf3; }
+  .ws-agent-tab.active { color: #e6edf3; background: #1f2733; border-color: #58a6ff; }
+  .ws-agent-add { padding: 3px 9px; border-style: dashed; }
+  .ws-agent-dot { width: 7px; height: 7px; border-radius: 50%; background: #484f58; flex-shrink: 0; }
+  .ws-agent-dot.working { background: #3fb950; box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.25); }
+  .ws-agent-dot.done { background: #d29922; }
+  .ws-agent-x { padding: 0 4px; border-radius: 4px; opacity: 0.55; }
+  .ws-agent-x:hover { opacity: 1; background: #30363d; }
   .ws-right { background: var(--surface-2); }
   .ws-right iframe { width: 100%; height: 100%; border: 0; display: block; }
   .ws-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
@@ -6306,12 +6320,7 @@ function unmountWorkspace() {
   document.body.classList.remove("ws-focus");
   if (!wsState.ns) return;
   clearInterval(wsState.timer);
-  const t = wsState.term;
-  if (t) {
-    try { t.ro?.disconnect(); } catch {}
-    try { t.ws?.close(); } catch {}
-    try { t.term?.dispose(); } catch {}
-  }
+  for (const name of Object.keys(wsState.terms || {})) disposeWorkspaceTerm(name);
   wsState = {};
 }
 
@@ -6346,7 +6355,7 @@ function renderWorkspace() {
     return;
   }
   unmountWorkspace();
-  wsState = { ns, tasksOpen: false, pdfMtime: 0, shownMtime: 0 };
+  wsState = { ns, tasksOpen: false, pdfMtime: 0, shownMtime: 0, terms: {}, agents: [], active: "", doneSet: new Set() };
   const nsName = (state.overview.namespaces || []).find((n) => n.id === ns)?.name || ns;
   root.innerHTML = `
     <div class="ws-head">
@@ -6363,7 +6372,7 @@ function renderWorkspace() {
       <div id="ws-tasks" class="ws-tasks" hidden></div>
     </div>
     <div class="ws-split" id="ws-split">
-      <div class="ws-pane ws-left"><div class="ws-term" id="ws-term"></div><div class="ws-placeholder" id="ws-term-msg">正在接上写作会话…</div></div>
+      <div class="ws-pane ws-left"><div class="ws-agent-tabs" id="ws-agent-tabs"></div><div class="ws-term" id="ws-term"></div><div class="ws-placeholder" id="ws-term-msg">正在接上写作会话…</div></div>
       <div class="ws-divider" id="ws-divider" title="拖动调整左右宽度，双击恢复一半一半"></div>
       <div class="ws-pane ws-right"><iframe id="ws-pdf" title="PDF 预览"></iframe><div class="ws-placeholder" id="ws-pdf-msg" hidden></div><div id="ws-notice" class="ws-bar" hidden></div></div>
     </div>`;
@@ -6452,10 +6461,9 @@ function workspaceFontSize() {
 function setWorkspaceFont(size) {
   const v = Math.min(26, Math.max(10, size));
   try { localStorage.setItem("cc_ws_font", String(v)); } catch {}
-  const t = wsState.term;
-  if (t?.term) {
+  for (const t of Object.values(wsState.terms || {})) {
     t.term.options.fontSize = v;
-    try { t.fit?.fit(); } catch {}
+    if (t.el.offsetWidth > 0) { try { t.fit?.fit(); } catch {} }
   }
 }
 
@@ -6525,29 +6533,146 @@ async function refreshWorkspaceStatus() {
   }
   wsState.pdfMtime = st.pdf_mtime;
 
-  if (!wsState.term && !wsState.starting) {
-    if (st.session_running) {
-      mountWorkspaceTerminal(st.session);
-    } else {
-      wsState.starting = true;
-      const msg = document.getElementById("ws-term-msg");
-      if (msg) msg.textContent = `正在为 ${ns} 启动 AGY 写作会话…`;
-      try {
-        await postJson("api/sessions", { kind: "writer", name: st.session, cwd: st.path });
-        if (wsState.ns === ns) mountWorkspaceTerminal(st.session);
-      } catch (err) {
-        if (msg) msg.textContent = `启动写作会话失败：${err.message}`;
-      } finally {
-        if (wsState.ns === ns) wsState.starting = false;
+  await syncWorkspaceAgents(st);
+}
+
+function disposeWorkspaceTerm(session) {
+  const t = wsState.terms?.[session];
+  if (!t) return;
+  t.closed = true;
+  try { t.ro?.disconnect(); } catch {}
+  try { t.ws?.close(); } catch {}
+  try { t.term?.dispose(); } catch {}
+  t.el?.remove();
+  delete wsState.terms[session];
+}
+
+function renderWorkspaceAgentTabs() {
+  const bar = document.getElementById("ws-agent-tabs");
+  if (!bar) return;
+  const list = wsState.agents || [];
+  bar.innerHTML = list.map((a) => {
+    const dot = a.working ? "working" : (wsState.doneSet?.has(a.session) ? "done" : "");
+    const tip = a.working ? "工作中" : (dot === "done" ? "刚完成，还没看" : "空闲");
+    return `<span class="ws-agent-tab ${a.session === wsState.active ? "active" : ""}" data-ws-agent="${esc(a.session)}" title="${esc(a.session)} · ${tip} · 双击改名">
+      <span class="ws-agent-dot ${dot}"></span><span>${esc(a.label)}</span>
+      <span class="ws-agent-x" data-ws-agent-close="${esc(a.session)}" title="结束这个 agent">×</span></span>`;
+  }).join("") + (list.length && list.length < 6
+    ? `<span class="ws-agent-add" data-ws-agent-add="1" title="再开一个写作 agent，和现有的并行工作（比如一个润色前半、一个润色后半）">＋ agent</span>` : "");
+  bar.querySelectorAll("[data-ws-agent]").forEach((tab) => {
+    tab.addEventListener("click", (e) => { if (!e.target.closest("[data-ws-agent-close]")) activateWorkspaceAgent(tab.dataset.wsAgent); });
+    tab.addEventListener("dblclick", () => renameWorkspaceAgent(tab.dataset.wsAgent));
+  });
+  bar.querySelectorAll("[data-ws-agent-close]").forEach((x) => x.addEventListener("click", () => closeWorkspaceAgent(x.dataset.wsAgentClose)));
+  bar.querySelector("[data-ws-agent-add]")?.addEventListener("click", () => addWorkspaceAgent());
+}
+
+function activateWorkspaceAgent(session) {
+  if (!wsState.ns || !session) return;
+  wsState.active = session;
+  try { localStorage.setItem(`cc_ws_agent_${wsState.ns}`, session); } catch {}
+  wsState.doneSet?.delete(session);
+  if (!wsState.terms[session]) mountWorkspaceTerminal(session);
+  for (const [name, t] of Object.entries(wsState.terms)) t.el.style.display = name === session ? "" : "none";
+  const t = wsState.terms[session];
+  requestAnimationFrame(() => { try { t?.fit?.fit(); } catch {} t?.term?.focus(); });
+  renderWorkspaceAgentTabs();
+}
+
+async function syncWorkspaceAgents(st) {
+  const ns = wsState.ns;
+  const prev = new Map((wsState.agents || []).map((a) => [a.session, a]));
+  wsState.agents = st.agents || [];
+  for (const a of wsState.agents) {
+    // A background agent that just finished gets an amber dot until its tab is opened.
+    if (prev.get(a.session)?.working && !a.working && a.session !== wsState.active) wsState.doneSet.add(a.session);
+  }
+  for (const name of Object.keys(wsState.terms)) {
+    if (!wsState.agents.some((a) => a.session === name)) disposeWorkspaceTerm(name);
+  }
+  const msg = document.getElementById("ws-term-msg");
+  if (!wsState.agents.length) {
+    wsState.active = "";
+    renderWorkspaceAgentTabs();
+    if (wsState.starting) return;
+    wsState.starting = true;
+    if (msg) { msg.hidden = false; msg.textContent = `正在为 ${ns} 启动 AGY 写作会话…`; }
+    try {
+      const res = await postJson("api/workspace/agent", { ns });
+      if (wsState.ns === ns) {
+        wsState.agents = [{ session: res.session, index: 1, label: "agent 1", working: false }];
+        activateWorkspaceAgent(res.session);
       }
+    } catch (err) {
+      if (msg) msg.textContent = `启动写作会话失败：${err.message}`;
+    } finally {
+      if (wsState.ns === ns) wsState.starting = false;
     }
+    return;
+  }
+  if (msg) msg.hidden = true;
+  if (!wsState.agents.some((a) => a.session === wsState.active)) {
+    const saved = localStorage.getItem(`cc_ws_agent_${ns}`);
+    activateWorkspaceAgent(wsState.agents.some((a) => a.session === saved) ? saved : wsState.agents[0].session);
+  } else {
+    renderWorkspaceAgentTabs();
   }
 }
 
+async function addWorkspaceAgent() {
+  const ns = wsState.ns;
+  const label = window.prompt("给新 agent 起个名字（可选），比如「润色前半」。\n开好后在它的终端里告诉它负责哪一部分。", "");
+  if (label === null || !ns) return;
+  try {
+    const res = await postJson("api/workspace/agent", { ns, label });
+    if (wsState.ns !== ns) return;
+    const index = (wsState.agents || []).length + 1;
+    wsState.agents = [...(wsState.agents || []), { session: res.session, index, label: label.trim() || `agent ${index}`, working: false }];
+    activateWorkspaceAgent(res.session);
+  } catch (err) {
+    toast(`开新 agent 失败: ${err.message}`, "!");
+  }
+}
+
+async function renameWorkspaceAgent(session) {
+  const cur = (wsState.agents || []).find((a) => a.session === session);
+  const label = window.prompt("给这个 agent 改个名字（留空恢复默认）", cur?.label || "");
+  if (label === null) return;
+  try {
+    await postJson("api/workspace/agent/label", { session, label });
+    if (cur) cur.label = label.trim() || `agent ${cur.index}`;
+    renderWorkspaceAgentTabs();
+  } catch (err) {
+    toast(`改名失败: ${err.message}`, "!");
+  }
+}
+
+async function closeWorkspaceAgent(session) {
+  const cur = (wsState.agents || []).find((a) => a.session === session);
+  const warn = cur?.working ? "\n它正在工作，结束会中断当前这一轮。" : "";
+  if (!confirm(`结束写作 agent「${cur?.label || session}」？${warn}\n稿件里已经保存的修改不受影响。`)) return;
+  try {
+    await postJson(`api/sessions/${encodeURIComponent(session)}/kill`, {});
+  } catch (err) {
+    toast(`结束失败: ${err.message}`, "!");
+    return;
+  }
+  disposeWorkspaceTerm(session);
+  wsState.agents = (wsState.agents || []).filter((a) => a.session !== session);
+  if (wsState.active === session) {
+    wsState.active = "";
+    if (wsState.agents.length) activateWorkspaceAgent(wsState.agents[0].session);
+  }
+  renderWorkspaceAgentTabs();
+  refreshWorkspaceStatus();
+}
+
 function mountWorkspaceTerminal(session) {
-  const el = document.getElementById("ws-term");
-  if (!el || typeof window.Terminal !== "function") return;
-  document.getElementById("ws-term-msg")?.setAttribute("hidden", "");
+  const box = document.getElementById("ws-term");
+  if (!box || typeof window.Terminal !== "function") return;
+  const el = document.createElement("div");
+  el.className = "ws-term-one";
+  box.appendChild(el);
   const term = new window.Terminal({
     cursorBlink: true,
     fontSize: workspaceFontSize(),
@@ -6559,10 +6684,10 @@ function mountWorkspaceTerminal(session) {
   if (fit) term.loadAddon(fit);
   term.open(el);
   try { fit?.fit(); } catch {}
-  const holder = { term, fit, ws: null, ro: null, session };
-  wsState.term = holder;
+  const holder = { term, fit, ws: null, ro: null, el, session, closed: false };
+  wsState.terms[session] = holder;
   const sendSize = () => {
-    if (holder.ws?.readyState === WebSocket.OPEN) {
+    if (holder.ws?.readyState === WebSocket.OPEN && term.cols > 2) {
       holder.ws.send("\x00" + JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
     }
   };
@@ -6570,13 +6695,13 @@ function mountWorkspaceTerminal(session) {
     const ws = new WebSocket(terminalWsUrl({ host: LOCAL_HOST_ID, tmux: session, cols: term.cols, rows: term.rows }));
     ws.binaryType = "arraybuffer";
     holder.ws = ws;
-    ws.onopen = () => { sendSize(); term.focus(); };
+    ws.onopen = () => { sendSize(); if (wsState.active === session) term.focus(); };
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data));
       else if (typeof ev.data === "string" && !ev.data.startsWith("\x00")) term.write(ev.data);
     };
     ws.onclose = () => {
-      if (holder.ws !== ws || wsState.term !== holder) return;
+      if (holder.ws !== ws || holder.closed) return;
       term.writeln("\r\n\x1b[90m[连接已断开，按回车重新连接；会话本身仍在后台运行]\x1b[0m");
       holder.ws = null;
     };
@@ -6587,7 +6712,8 @@ function mountWorkspaceTerminal(session) {
   });
   term.onResize(sendSize);
   if (typeof ResizeObserver === "function") {
-    holder.ro = new ResizeObserver(() => { try { fit?.fit(); } catch {} });
+    // Hidden tabs have zero size; they fit again when shown.
+    holder.ro = new ResizeObserver(() => { if (el.offsetWidth > 0) { try { fit?.fit(); } catch {} } });
     holder.ro.observe(el);
   }
   connect();

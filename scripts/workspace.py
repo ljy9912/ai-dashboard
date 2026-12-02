@@ -19,11 +19,12 @@ from pathlib import Path
 from typing import Any
 
 import db
+import sessions
 import ssh_fleet
 
 ROOT = Path(__file__).resolve().parents[1]
 OVERRIDES = ROOT / "data" / "workspaces.json"
-ENGINE_FLAGS = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
+MAX_AGENTS = 6
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL = 30.0
 _COMPILE_LOCKS: dict[str, threading.Lock] = {}
@@ -69,8 +70,7 @@ def detect(ns: str, *, fresh: bool = False) -> dict[str, Any]:
     cached = _CACHE.get(ns)
     if cached and not fresh and time.monotonic() - cached[0] < _CACHE_TTL:
         return dict(cached[1])
-    info: dict[str, Any] = {"ns": ns, "kind": "code", "path": "", "main_tex": "", "pdf": "",
-                            "engine": "", "session": f"write-{ns}"}
+    info: dict[str, Any] = {"ns": ns, "kind": "code", "path": "", "main_tex": "", "pdf": "", "engine": ""}
     override = _overrides().get(ns) or {}
     project = _project_dir(ns)
     if project:
@@ -108,21 +108,87 @@ def pdf_path(ns: str) -> Path | None:
     return path if path.is_file() else None
 
 
+def _agy_working(session: str) -> bool:
+    try:
+        screen = subprocess.run(["tmux", "capture-pane", "-p", "-t", f"={session}:"], capture_output=True,
+                                text=True, errors="replace", timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    footer = "\n".join([line for line in screen.splitlines() if line.strip()][-6:])
+    return "esc to cancel" in footer or "esc to interrupt" in footer
+
+
+def agents(ns: str) -> list[dict[str, Any]]:
+    """Writer sessions of a project: write-<ns> is agent 1, write-<ns>-<n> are the others.
+    The tab label lives with the session as the tmux user option @cc_label."""
+    try:
+        out = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}\t#{@cc_label}"],
+                             capture_output=True, text=True, errors="replace", timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    pattern = re.compile(r"^write-" + re.escape(ns) + r"(?:-(\d+))?$")
+    found = []
+    for line in out.stdout.splitlines() if out.returncode == 0 else []:
+        name, _, label = line.partition("\t")
+        match = pattern.match(name)
+        if match:
+            index = int(match.group(1) or 1)
+            found.append({"session": name, "index": index, "label": label.strip() or f"agent {index}",
+                          "working": _agy_working(name)})
+    return sorted(found, key=lambda a: a["index"])
+
+
+def create_agent(ns: str, label: str = "") -> dict[str, Any]:
+    info = detect(ns, fresh=True)
+    if info["kind"] != "writing":
+        raise ValueError(f"{ns} 不是写作项目")
+    taken = {a["index"] for a in agents(ns)}
+    if len(taken) >= MAX_AGENTS:
+        raise ValueError(f"一个项目最多同时开 {MAX_AGENTS} 个写作 agent")
+    index = next(i for i in range(1, MAX_AGENTS + 2) if i not in taken)
+    name = f"write-{ns}" if index == 1 else f"write-{ns}-{index}"
+    res = sessions.spawn("writer", name=name, cwd=info["path"])
+    if label.strip():
+        try:
+            set_label(name, label)
+        except ValueError:
+            pass  # The agent is running; it just keeps its default tab name.
+    return {**res, "session": name}
+
+
+def set_label(session: str, label: str) -> None:
+    if not session.startswith("write-") or not sessions.SESSION_RE.fullmatch(session):
+        raise ValueError("只能给写作会话改名")
+    label = " ".join(str(label or "").split())[:24]
+    # set-option takes a pane target, so the exact-match form needs the trailing colon.
+    target = f"={session}:"
+    args = ["set-option", "-t", target, "@cc_label", label] if label else ["set-option", "-u", "-t", target, "@cc_label"]
+    proc = subprocess.run(["tmux", *args], capture_output=True, text=True, timeout=3)
+    if proc.returncode != 0:
+        raise ValueError(proc.stderr.strip() or f"找不到会话 {session}")
+
+
 def status(ns: str) -> dict[str, Any]:
-    """Detection plus live bits the workspace polls: PDF freshness and writer session state."""
+    """Detection plus live bits the workspace polls: PDF freshness and the writer agents."""
     info = detect(ns)
     pdf = pdf_path(ns)
     stat = pdf.stat() if pdf else None
     info["pdf_mtime"] = int(stat.st_mtime) if stat else 0
     info["pdf_size"] = stat.st_size if stat else 0
-    running = subprocess.run(["tmux", "has-session", "-t", "=" + info["session"]],
-                             capture_output=True, timeout=3).returncode == 0
-    info["session_running"] = running
+    info["agents"] = agents(ns) if info["kind"] == "writing" else []
     info["compiling"] = _COMPILE_LOCKS.get(ns, threading.Lock()).locked()
     return info
 
 
-def compile_pdf(ns: str, timeout: float = 300.0) -> dict[str, Any]:
+def _compile_script() -> Path:
+    for base in (sessions.CONFIG, ROOT / "kit"):
+        path = base / "bin" / "paper_compile.sh"
+        if path.is_file():
+            return path
+    raise FileNotFoundError("缺少 paper_compile.sh，请重新运行 ./install.sh")
+
+
+def compile_pdf(ns: str, timeout: float = 600.0) -> dict[str, Any]:
     info = detect(ns, fresh=True)
     if info["kind"] != "writing":
         raise ValueError(f"{ns} 不是写作项目")
@@ -131,8 +197,8 @@ def compile_pdf(ns: str, timeout: float = 300.0) -> dict[str, Any]:
         raise RuntimeError("正在编译中，请稍候")
     try:
         started = time.monotonic()
-        cmd = ["latexmk", ENGINE_FLAGS.get(info["engine"], "-pdf"), "-interaction=nonstopmode",
-               "-halt-on-error", "-file-line-error", info["main_tex"]]
+        # Shares a lock with the writer agents, so concurrent builds queue instead of clobbering .aux files.
+        cmd = [str(_compile_script()), info["path"], info["main_tex"]]
         try:
             proc = subprocess.run(cmd, cwd=info["path"], capture_output=True, text=True,
                                   errors="replace", timeout=timeout)
@@ -143,7 +209,7 @@ def compile_pdf(ns: str, timeout: float = 300.0) -> dict[str, Any]:
         return {
             "ok": code == 0,
             "seconds": round(time.monotonic() - started, 1),
-            "command": " ".join(cmd),
+            "command": f"paper_compile.sh {info['main_tex']}",
             "errors": errors[:20],
             "log_tail": "\n".join(output.splitlines()[-40:]),
         }
