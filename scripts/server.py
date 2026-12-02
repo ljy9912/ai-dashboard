@@ -880,7 +880,11 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/workspace/pdf":
-                pdf = workspace.pdf_path((qs.get("ns", [""])[0] or "").strip())
+                try:
+                    doc_index = int(qs.get("doc", ["0"])[0] or "0")
+                except ValueError:
+                    doc_index = 0
+                pdf = workspace.pdf_path((qs.get("ns", [""])[0] or "").strip(), doc_index)
                 if not pdf:
                     self._send_error(HTTPStatus.NOT_FOUND, "该项目还没有编译出的 PDF")
                     return
@@ -1887,6 +1891,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                         path=str(body.get("path") or ""),
                         kind=str(body.get("kind") or "auto"),
                         main_tex=str(body.get("main_tex") or ""),
+                        extra_tex=[str(x) for x in body.get("extra_tex") or []],
                         color=str(body.get("color") or ""),
                         create=bool(body.get("create")),
                     )
@@ -1923,7 +1928,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
             if path == "/api/workspace/compile":
                 ns = str(body.get("ns") or "").strip()
                 try:
-                    res = workspace.compile_pdf(ns)
+                    res = workspace.compile_pdf(ns, None if body.get("doc") is None else int(body["doc"]))
                 except (ValueError, FileNotFoundError) as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                     return

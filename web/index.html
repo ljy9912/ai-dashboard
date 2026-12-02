@@ -1025,13 +1025,14 @@
   .ws-font { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; color: var(--text-subtle); }
   .ws-sub { font-size: 12px; color: var(--text-subtle); font-weight: 500; font-family: var(--mono); }
   /* Notices float over the top of the PDF pane so the split never moves. */
-  .ws-bar { position: absolute; top: 48px; left: 10px; right: 10px; z-index: 5;
+  .ws-bar { position: absolute; bottom: 14px; left: 12px; right: 12px; z-index: 20;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     padding: 7px 12px; border-radius: var(--radius-sm); font-size: 12.5px; box-shadow: var(--shadow-lg);
     background: var(--surface); border: 1px solid var(--border); }
-  .ws-bar.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-  .ws-bar.bad { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
-  .ws-bar pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11px; white-space: pre-wrap; width: 100%; }
+  /* The soft colours are translucent; mix them onto the solid surface so the PDF does not show through. */
+  .ws-bar.warn { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .ws-bar.bad { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+  .ws-bar pre { margin: 6px 0 0; max-height: 40vh; overflow: auto; font-size: 11px; white-space: pre-wrap; width: 100%; }
   .ws-tasks { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; width: min(680px, 100%); max-height: 45vh; overflow: auto;
     display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-lg); }
   .ws-task-row { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--border); cursor: pointer; font-size: 12.5px; }
@@ -1060,8 +1061,17 @@
   .ws-agent-dot.done { background: #d29922; }
   .ws-agent-x { padding: 0 4px; border-radius: 4px; opacity: 0.55; }
   .ws-agent-x:hover { opacity: 1; background: #30363d; }
-  .ws-right { background: var(--surface-2); }
+  .ws-right { background: var(--surface-2); display: flex; flex-direction: column; }
   .ws-right iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .ws-doc-tabs { display: flex; gap: 4px; padding: 5px 6px; flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .ws-doc-tab { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px; border-radius: 6px; font-size: 12px; cursor: pointer;
+    user-select: none; color: var(--text-muted); border: 1px solid transparent; }
+  .ws-doc-tab:hover { color: var(--text); background: var(--surface-2); }
+  .ws-doc-tab.active { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); font-weight: 600; }
+  .ws-doc-new { color: var(--warn); font-size: 9px; }
+  .ws-pdfs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ws-pdf-cell { flex: 1; min-height: 0; position: relative; }
+  .ws-pdfs.stacked .ws-pdf-cell + .ws-pdf-cell { border-top: 3px solid var(--border-strong); }
   .ws-placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
     padding: 20px; font-size: 13px; color: var(--text-subtle); }
   .ws-left .ws-placeholder { color: #8b949e; }
@@ -3516,6 +3526,12 @@
       <label>主文件（右边显示它编译出的 PDF）</label>
       <select id="ps-main" style="font-family:var(--mono);"></select>
       <div style="font-size:11.5px; color:var(--text-subtle); margin-top:4px;" id="ps-main-hint"></div>
+    </div>
+    <div class="field" id="ps-extra-field">
+      <label>同时打开的其它 PDF（可选，最多 3 个）</label>
+      <div id="ps-extra-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+      <button type="button" class="btn btn-xs" id="ps-extra-add" style="align-self:flex-start; margin-top:6px;">＋ 再加一个</button>
+      <div style="font-size:11.5px; color:var(--text-subtle); margin-top:4px;">比如回复审稿的 response.tex、cover letter。右边会多出对应的标签，也能和正文上下并排看；「编译」会依次编译它们。</div>
     </div>
     <div class="row-between" style="justify-content:flex-end;">
       <button class="btn" onclick="closeModal('modal-project-settings')">取消</button>
@@ -6402,7 +6418,7 @@ function renderWorkspace() {
     return;
   }
   unmountWorkspace();
-  wsState = { ns, tasksOpen: false, pdfMtime: 0, shownMtime: 0, terms: {}, agents: [], active: "", doneSet: new Set() };
+  wsState = { ns, tasksOpen: false, shown: {}, stale: new Set(), docView: undefined, terms: {}, agents: [], active: "", doneSet: new Set() };
   const nsName = (state.overview.namespaces || []).find((n) => n.id === ns)?.name || ns;
   root.innerHTML = `
     <div class="ws-head">
@@ -6422,7 +6438,7 @@ function renderWorkspace() {
     <div class="ws-split" id="ws-split">
       <div class="ws-pane ws-left"><div class="ws-agent-tabs" id="ws-agent-tabs"></div><div class="ws-term" id="ws-term"></div><div class="ws-placeholder" id="ws-term-msg">正在接上写作会话…</div></div>
       <div class="ws-divider" id="ws-divider" title="拖动调整左右宽度，双击恢复一半一半"></div>
-      <div class="ws-pane ws-right"><iframe id="ws-pdf" title="PDF 预览"></iframe><div class="ws-placeholder" id="ws-pdf-msg" hidden></div><div id="ws-notice" class="ws-bar" hidden></div></div>
+      <div class="ws-pane ws-right"><div class="ws-doc-tabs" id="ws-doc-tabs" hidden></div><div class="ws-pdfs" id="ws-pdfs"></div><div id="ws-notice" class="ws-bar" hidden></div></div>
     </div>`;
   applyWorkspaceSplit(Number(localStorage.getItem("cc_ws_split")) || 0.5);
   applyWorkspaceFocus(localStorage.getItem("cc_ws_focus") === "1");
@@ -6442,7 +6458,9 @@ function renderWorkspace() {
   });
   document.getElementById("ws-dispatch").addEventListener("click", () => openQuestionModal({ host: LOCAL_HOST_ID }));
   document.getElementById("ws-pdf-open").addEventListener("click", () => {
-    if (wsState.pdfMtime) window.open(`api/workspace/pdf?ns=${encodeURIComponent(ns)}&v=${wsState.pdfMtime}`, "_blank");
+    const doc = wsState.docView === "both" ? 0 : Number(wsState.docView) || 0;
+    const entry = workspaceDocs()[doc];
+    if (entry?.pdf_mtime) window.open(pdfUrl(doc, entry.pdf_mtime), "_blank");
   });
   document.getElementById("ws-compile").addEventListener("click", () => compileWorkspace());
   document.getElementById("ws-settings").addEventListener("click", () => openProjectSettings(ns));
@@ -6526,19 +6544,95 @@ function closeWorkspaceTasks() {
   renderWorkspace();
 }
 document.addEventListener("mousedown", (e) => { if (!e.target.closest?.(".ws-head")) closeWorkspaceTasks(); }, true);
-window.addEventListener("blur", () => { if (document.activeElement?.id === "ws-pdf") closeWorkspaceTasks(); });
+window.addEventListener("blur", () => { if (document.activeElement?.closest?.("#ws-pdfs")) closeWorkspaceTasks(); });
 
 function bindWorkspaceTaskRows(box) {
   box.querySelectorAll("[data-ws-task]").forEach((row) => row.addEventListener("click", () => openDetail(row.dataset.wsTask)));
 }
 
-function showWorkspacePdf(mtime) {
-  const frame = document.getElementById("ws-pdf");
-  if (!frame || !wsState.ns) return;
-  wsState.shownMtime = mtime;
-  frame.src = `api/workspace/pdf?ns=${encodeURIComponent(wsState.ns)}&v=${mtime}#navpanes=0&view=FitH`;
+// ---- PDF documents: one viewer per document (manuscript, response, ...) so switching keeps each
+// one's page; "both" stacks the first two. A rebuilt PDF only raises a notice for that document.
+function workspaceDocs() {
+  return wsState.status?.docs || [];
+}
+
+function pdfUrl(doc, mtime) {
+  return `api/workspace/pdf?ns=${encodeURIComponent(wsState.ns)}&doc=${doc}&v=${mtime}`;
+}
+
+function showWorkspacePdf(doc = 0) {
+  const entry = workspaceDocs()[doc];
+  const frame = document.querySelector(`#ws-pdfs iframe[data-doc="${doc}"]`);
+  if (!entry || !frame || !wsState.ns) return;
+  wsState.shown[doc] = entry.pdf_mtime;
+  frame.src = `${pdfUrl(doc, entry.pdf_mtime)}#navpanes=0&view=FitH`;
+  updateWorkspacePdfNotice();
+}
+
+function renderWorkspaceDocTabs() {
+  const docs = workspaceDocs();
+  const bar = document.getElementById("ws-doc-tabs");
+  const box = document.getElementById("ws-pdfs");
+  if (!bar || !box) return;
+  const sig = JSON.stringify(docs.map((d) => [d.tex, d.label]));
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = docs.map((d, i) => `<div class="ws-pdf-cell" data-doc="${i}">
+        <iframe data-doc="${i}" title="${esc(d.label)}"></iframe>
+        <div class="ws-placeholder" data-doc-msg="${i}" hidden></div></div>`).join("");
+    wsState.shown = {};
+  }
+  const view = wsState.docView;
+  bar.hidden = docs.length < 2;
+  bar.innerHTML = docs.map((d, i) => `<span class="ws-doc-tab ${view === String(i) ? "active" : ""}" data-doc-view="${i}" title="${esc(d.tex)}">
+      ${esc(d.label)}${wsState.stale?.has(i) ? `<span class="ws-doc-new" title="已重新编译">●</span>` : ""}</span>`).join("") +
+    (docs.length >= 2 ? `<span class="ws-doc-tab ${view === "both" ? "active" : ""}" data-doc-view="both" title="上下并排看${esc(docs[0].label)}和${esc(docs[1].label)}">⇕ 并排</span>` : "");
+  bar.querySelectorAll("[data-doc-view]").forEach((t) => t.addEventListener("click", () => setWorkspaceDocView(t.dataset.docView)));
+  const visible = view === "both" ? [0, 1] : [Number(view) || 0];
+  box.classList.toggle("stacked", view === "both");
+  box.querySelectorAll(".ws-pdf-cell").forEach((cell) => { cell.hidden = !visible.includes(Number(cell.dataset.doc)); });
+  for (const i of visible) {
+    const entry = docs[i];
+    const msg = box.querySelector(`[data-doc-msg="${i}"]`);
+    if (!entry) continue;
+    if (!entry.pdf_mtime) {
+      if (msg) { msg.hidden = false; msg.textContent = `还没有 ${entry.pdf}，点右上角「编译」生成。`; }
+    } else {
+      if (msg) msg.hidden = true;
+      if (!wsState.shown[i]) showWorkspacePdf(i);
+    }
+  }
+}
+
+function setWorkspaceDocView(view) {
+  wsState.docView = view;
+  try { localStorage.setItem(`cc_ws_doc_${wsState.ns}`, view); } catch {}
+  renderWorkspaceDocTabs();
+  updateWorkspacePdfNotice();
+}
+
+function updateWorkspacePdfNotice() {
+  const docs = workspaceDocs();
+  const view = wsState.docView;
+  const visible = view === "both" ? [0, 1] : [Number(view) || 0];
+  wsState.stale = new Set(docs.map((d, i) => i).filter((i) => wsState.shown[i] && docs[i].pdf_mtime && docs[i].pdf_mtime !== wsState.shown[i]));
+  const due = visible.filter((i) => wsState.stale.has(i));
   const notice = document.getElementById("ws-notice");
-  if (notice && notice.dataset.kind === "pdf") notice.hidden = true;
+  if (!due.length) {
+    if (notice?.dataset.kind === "pdf") notice.hidden = true;
+  } else {
+    // Reloading the viewer jumps back to page 1, so let the owner choose when.
+    const names = due.map((i) => docs[i].label).join("、");
+    setWorkspaceNotice("pdf", `<span>${esc(names)} 已重新编译（${esc(new Date(docs[due[0]].pdf_mtime * 1000).toLocaleTimeString())}）</span>
+      <span class="row-wrap" style="gap:6px;"><button class="btn btn-xs btn-primary" data-ws-reload="${due.join(",")}">刷新</button><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">稍后</button></span>`, "warn");
+  }
+  const bar = document.getElementById("ws-doc-tabs");
+  if (bar) bar.querySelectorAll("[data-doc-view]").forEach((t) => {
+    const i = Number(t.dataset.docView);
+    const has = t.querySelector(".ws-doc-new");
+    if (t.dataset.docView !== "both" && wsState.stale.has(i) && !has) t.insertAdjacentHTML("beforeend", `<span class="ws-doc-new" title="已重新编译">●</span>`);
+    if (has && !wsState.stale.has(i)) has.remove();
+  });
 }
 
 function setWorkspaceNotice(kind, html, cls = "") {
@@ -6548,7 +6642,9 @@ function setWorkspaceNotice(kind, html, cls = "") {
   notice.className = `ws-bar ${cls}`;
   notice.innerHTML = html;
   notice.hidden = false;
-  notice.querySelector("[data-ws-reload]")?.addEventListener("click", () => showWorkspacePdf(wsState.pdfMtime));
+  notice.querySelector("[data-ws-reload]")?.addEventListener("click", (e) => {
+    for (const i of e.currentTarget.dataset.wsReload.split(",")) showWorkspacePdf(Number(i));
+  });
   notice.querySelector("[data-ws-dismiss]")?.addEventListener("click", () => { notice.hidden = true; });
 }
 
@@ -6563,25 +6659,23 @@ async function refreshWorkspaceStatus() {
   } catch { return; }
   if (wsState.ns !== ns) return;
   wsState.status = st;
+  const docs = st.docs || [];
+  if (wsState.docView === undefined) {
+    const saved = localStorage.getItem(`cc_ws_doc_${ns}`);
+    wsState.docView = saved === "both" ? (docs.length >= 2 ? "both" : "0") : (Number(saved) < docs.length ? String(Number(saved) || 0) : "0");
+  } else if (wsState.docView !== "both" && Number(wsState.docView) >= docs.length) {
+    wsState.docView = "0";
+  }
   const sub = document.getElementById("ws-sub");
   if (sub) sub.textContent = `${st.main_tex} · ${st.engine}${st.pdf_mtime ? ` · PDF ${relTime(new Date(st.pdf_mtime * 1000).toISOString())}` : ""}`;
   const compileBtn = document.getElementById("ws-compile");
-  if (compileBtn && !wsState.compiling) { compileBtn.disabled = Boolean(st.compiling); compileBtn.textContent = st.compiling ? "编译中…" : "编译"; }
-
-  const pdfMsg = document.getElementById("ws-pdf-msg");
-  if (!st.pdf_mtime) {
-    if (pdfMsg) { pdfMsg.hidden = false; pdfMsg.textContent = `还没有 ${st.pdf}，点右上角「编译」生成。`; }
-  } else {
-    if (pdfMsg) pdfMsg.hidden = true;
-    if (!wsState.shownMtime) showWorkspacePdf(st.pdf_mtime);
-    else if (st.pdf_mtime !== wsState.shownMtime && st.pdf_mtime !== wsState.pdfMtime) {
-      // Reloading the viewer jumps back to page 1, so let the owner choose when.
-      setWorkspaceNotice("pdf", `<span>PDF 已重新编译（${esc(new Date(st.pdf_mtime * 1000).toLocaleTimeString())}）</span>
-        <span class="row-wrap" style="gap:6px;"><button class="btn btn-xs btn-primary" data-ws-reload="1">刷新 PDF</button><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">稍后</button></span>`, "warn");
-    }
+  if (compileBtn && !wsState.compiling) {
+    compileBtn.disabled = Boolean(st.compiling);
+    compileBtn.textContent = st.compiling ? "编译中…" : (docs.length > 1 ? "编译全部" : "编译");
+    compileBtn.title = docs.length > 1 ? `依次编译：${docs.map((d) => d.label).join("、")}` : "";
   }
-  wsState.pdfMtime = st.pdf_mtime;
-
+  renderWorkspaceDocTabs();
+  updateWorkspacePdfNotice();
   await syncWorkspaceAgents(st);
 }
 
@@ -6775,26 +6869,30 @@ async function compileWorkspace() {
   wsState.compiling = true;
   btn.disabled = true;
   btn.textContent = "编译中…";
-  setWorkspaceNotice("compile", `<span>正在编译 ${esc(wsState.status?.main_tex || "")}…</span>`);
+  const docs = workspaceDocs();
+  setWorkspaceNotice("compile", `<span>正在编译 ${esc(docs.map((d) => d.label).join("、") || wsState.status?.main_tex || "")}…</span>`);
   try {
     const res = await postJson("api/workspace/compile", { ns });
     const c = res.compile;
     if (wsState.ns !== ns) return;
+    const each = (c.results || []).map((r) => `${r.ok ? "✓" : "✕"} ${esc(r.label)} ${r.seconds}s`).join(" · ");
+    const st = await (await fetch(`api/workspace?ns=${encodeURIComponent(ns)}`)).json();
+    if (st.ok) wsState.status = st;
+    (c.results || []).forEach((r, i) => { if (r.ok && st.docs?.[i]?.pdf_mtime) showWorkspacePdf(i); });
     if (c.ok) {
-      setWorkspaceNotice("compile", `<span>✓ 编译完成（${c.seconds}s）</span><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button>`);
-      const st = await (await fetch(`api/workspace?ns=${encodeURIComponent(ns)}`)).json();
-      if (st.pdf_mtime) { wsState.pdfMtime = st.pdf_mtime; showWorkspacePdf(st.pdf_mtime); }
+      setWorkspaceNotice("compile", `<span>编译完成：${each}</span><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button>`);
       setTimeout(() => { const n = document.getElementById("ws-notice"); if (n?.dataset.kind === "compile") n.hidden = true; }, 4000);
     } else {
-      const detail = (c.errors.length ? c.errors.join("\n") + "\n\n" : "") + c.log_tail;
-      setWorkspaceNotice("compile", `<span>✕ 编译失败（${c.seconds}s）：${esc(c.errors[0] || "见下方日志")}</span>
+      const failed = (c.results || []).find((r) => !r.ok) || c;
+      const detail = (failed.errors.length ? failed.errors.join("\n") + "\n\n" : "") + failed.log_tail;
+      setWorkspaceNotice("compile", `<span>${each || "✕ 编译失败"}：${esc(failed.errors[0] || "见下方日志")}</span>
         <button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button><pre>${esc(detail)}</pre>`, "bad");
     }
   } catch (err) {
     setWorkspaceNotice("compile", `<span>✕ 编译请求失败：${esc(err.message)}</span><button class="btn btn-xs btn-ghost" data-ws-dismiss="1">关闭</button>`, "bad");
   } finally {
     wsState.compiling = false;
-    if (wsState.ns === ns) { btn.disabled = false; btn.textContent = "编译"; }
+    if (wsState.ns === ns) { btn.disabled = false; btn.textContent = workspaceDocs().length > 1 ? "编译全部" : "编译"; }
   }
 }
 
@@ -6809,6 +6907,7 @@ function fillProjectMainSelect(candidates, current, kind) {
   const sel = document.getElementById("ps-main");
   const list = candidates || [];
   psState.candidates = list;
+  if (document.getElementById("ps-extra-list")) renderProjectExtras(projectExtraValues());
   sel.innerHTML = `<option value="">（自动选择：${kind === "writing" ? "最近编译过的那个" : "根目录里编译过的那个"}）</option>` +
     list.map((c) => `<option value="${esc(c.path)}">${esc(c.path)}  ·  ${esc(c.class)}${c.built ? "" : "  ·  未编译"}</option>`).join("");
   sel.value = list.some((c) => c.path === current) ? current : "";
@@ -6820,6 +6919,31 @@ function fillProjectMainSelect(candidates, current, kind) {
 function syncProjectKindUi() {
   const kind = document.getElementById("ps-kind").value;
   document.getElementById("ps-main-field").style.display = kind === "code" ? "none" : "";
+  document.getElementById("ps-extra-field").style.display = kind === "code" ? "none" : "";
+}
+
+function projectExtraValues() {
+  return [...document.querySelectorAll("#ps-extra-list select")].map((s) => s.value).filter(Boolean);
+}
+
+function renderProjectExtras(values) {
+  const list = document.getElementById("ps-extra-list");
+  const cands = psState.candidates || [];
+  // Suggest a response letter first: that is the usual companion document.
+  const sorted = [...cands].sort((a, b) => /respon|rebuttal|reply/i.test(b.path) - /respon|rebuttal|reply/i.test(a.path));
+  list.innerHTML = values.map((v, i) => `<div class="row-wrap" style="gap:6px; flex-wrap:nowrap;">
+      <select data-extra="${i}" style="flex:1; font-family:var(--mono);">
+        <option value="">（不选）</option>
+        ${sorted.map((c) => `<option value="${esc(c.path)}" ${c.path === v ? "selected" : ""}>${esc(c.path)}  ·  ${esc(c.class)}${c.built ? "" : "  ·  未编译"}</option>`).join("")}
+        ${v && !cands.some((c) => c.path === v) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ""}
+      </select>
+      <button type="button" class="btn btn-xs btn-ghost" data-extra-del="${i}" title="移除">✕</button></div>`).join("");
+  list.querySelectorAll("[data-extra-del]").forEach((b) => b.addEventListener("click", () => {
+    const vals = projectExtraValues();
+    vals.splice(Number(b.dataset.extraDel), 1);
+    renderProjectExtras(vals);
+  }));
+  document.getElementById("ps-extra-add").hidden = values.length >= 3;
 }
 
 async function scanProjectDir() {
@@ -6851,6 +6975,7 @@ async function openProjectSettings(ns = null) {
     document.getElementById("ps-path").value = "";
     document.getElementById("ps-name").value = "";
     document.getElementById("ps-kind").value = "auto";
+    document.getElementById("ps-extra-list").innerHTML = "";
     fillProjectMainSelect([], "", "auto");
     document.getElementById("ps-main-hint").textContent = "填好目录后会列出里面的论文。";
     syncProjectKindUi();
@@ -6867,7 +6992,9 @@ async function openProjectSettings(ns = null) {
     document.getElementById("ps-path").value = st.path ? shortPath(st.path) : "";
     document.getElementById("ps-name").value = st.name || ns;
     document.getElementById("ps-kind").value = st.setting || "auto";
+    document.getElementById("ps-extra-list").innerHTML = "";
     fillProjectMainSelect(st.candidates, st.main_override, st.setting);
+    renderProjectExtras(st.extra_override || []);
     syncProjectKindUi();
   } catch (err) {
     document.getElementById("ps-main-hint").textContent = `读取失败：${err.message}`;
@@ -6888,6 +7015,7 @@ document.getElementById("ps-path")?.addEventListener("change", () => {
   scanProjectDir();
 });
 document.getElementById("ps-id")?.addEventListener("input", () => { psState.idEdited = true; });
+document.getElementById("ps-extra-add")?.addEventListener("click", () => renderProjectExtras([...projectExtraValues(), ""]));
 document.getElementById("btn-ps-save")?.addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   const ns = psState.create ? document.getElementById("ps-id").value.trim() : psState.ns;
@@ -6899,6 +7027,7 @@ document.getElementById("btn-ps-save")?.addEventListener("click", async (e) => {
     path: document.getElementById("ps-path").value.trim(),
     kind,
     main_tex: kind === "code" ? "" : document.getElementById("ps-main").value,
+    extra_tex: kind === "code" ? [] : projectExtraValues(),
   };
   if (psState.create) {
     if (!ns) { toast("请填项目 ID（英文、数字、- 或 _）", "!"); return; }

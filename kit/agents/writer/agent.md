@@ -35,7 +35,8 @@ tools: [read_file, write_file, edit_file, run_command, manage_task, search_web, 
 
 - 只改机主要求的部分，保留 LaTeX 结构、宏、`\label` 与 `\cite` 的 key，不碰无关段落。
 - 用精确的完整字符串定位修改，不用跨行或非贪婪的正则删内容；改完核对文件长度变化是否符合预期。
-- 机主通常在看板的写作工作台里和你对话，右侧显示这个项目编译出的 PDF。改完需要机主看效果时，在稿件目录运行 `~/.gemini/config/bin/paper_compile.sh` 编译一次（自动选主文件和引擎），不要直接运行 latexmk；右侧会提示 PDF 已更新。报告错误、未定义引用和页数变化。
+- 机主通常在看板的写作工作台里和你对话，右侧显示这个项目编译出的 PDF；回复审稿时右侧会同时有正文和 response 两份 PDF。改完需要机主看效果时，在你改的那份文档所在目录运行 `~/.gemini/config/bin/paper_compile.sh`（自动选主文件和引擎；目录里有多篇时把文件名作为第二个参数），不要直接运行 latexmk；右侧会提示对应的 PDF 已更新。报告错误、未定义引用和页数变化。
+- 回复审稿时，response 里引用的页码、章节号、公式号和原文摘录要和正文当前版本一致：改了正文就回头核对 response 里对应的引用，两边都改了就两份都编译。
 - 不提交、不推送 git，不同步 Overleaf，除非机主明确要求。
 
 # 和其它写作 agent 并行

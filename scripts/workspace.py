@@ -5,7 +5,11 @@ file with \\documentclass that has been built (PDF or latexmk record present). T
 view shows the project's AGY writer session next to the compiled PDF. Optional overrides in
 data/workspaces.json ("writing" also covers a paper that has not been compiled yet):
 
-    {"rss-mk": {"kind": "writing", "main_tex": "manuscript.tex"}, "openpi": {"kind": "code"}}
+    {"rss-mk": {"kind": "writing", "main_tex": "manuscript.tex"}, "openpi": {"kind": "code"},
+     "system_id": {"kind": "writing", "main_tex": "draft/root.tex", "extra_tex": ["response2/response.tex"]}}
+
+main_tex is the manuscript; extra_tex lists companion documents (response letter, cover
+letter, supplement) shown as further PDF tabs and compiled alongside it.
 """
 from __future__ import annotations
 
@@ -103,6 +107,21 @@ def _engine(tex: Path) -> str:
     return found.group(1) if found else "pdflatex"
 
 
+def _doc_label(rel: str, index: int) -> str:
+    low = rel.lower()
+    for keys, label in ((("response", "rebuttal", "reply"), "回复审稿"), (("cover",), "Cover letter"),
+                        (("supp", "appendix"), "附录"), (("slide", "beamer"), "Slides")):
+        if any(k in low for k in keys):
+            return label
+    return "正文" if index == 0 else Path(rel).stem
+
+
+def _doc_info(project: Path, rel: str, index: int) -> dict[str, Any]:
+    tex = project / rel
+    return {"tex": rel, "pdf": str(Path(rel).with_suffix(".pdf")), "dir": str(tex.parent),
+            "label": _doc_label(rel, index), "engine": _engine(tex)}
+
+
 def detect(ns: str, *, fresh: bool = False) -> dict[str, Any]:
     """kind is "writing" when the owner says so (data/workspaces.json) and a document exists, or
     automatically when the project root holds a built paper; anything else is "code"."""
@@ -110,7 +129,7 @@ def detect(ns: str, *, fresh: bool = False) -> dict[str, Any]:
     if cached and not fresh and time.monotonic() - cached[0] < _CACHE_TTL:
         return dict(cached[1])
     info: dict[str, Any] = {"ns": ns, "kind": "code", "path": "", "main_tex": "", "pdf": "", "engine": "",
-                            "paper_dir": "", "setting": "auto"}
+                            "paper_dir": "", "setting": "auto", "docs": []}
     override = _overrides().get(ns) or {}
     setting = override.get("kind") if override.get("kind") in ("writing", "code") else "auto"
     info["setting"] = setting
@@ -132,6 +151,13 @@ def detect(ns: str, *, fresh: bool = False) -> dict[str, Any]:
                 else main.relative_to(project)
             info.update(kind="writing", main_tex=str(rel), pdf=str(rel.with_suffix(".pdf")),
                         paper_dir=str(main.parent), engine=_engine(main))
+            docs = [str(rel)]
+            for extra in override.get("extra_tex") or []:
+                candidate = (project / str(extra)).resolve()
+                if candidate.is_file() and candidate.suffix == ".tex" and candidate.is_relative_to(project.resolve()) \
+                        and str(candidate.relative_to(project.resolve())) not in docs:
+                    docs.append(str(candidate.relative_to(project.resolve())))
+            info["docs"] = [_doc_info(project, d, i) for i, d in enumerate(docs)]
     elif project:
         info["path"] = str(project)
     _CACHE[ns] = (time.monotonic(), info)
@@ -147,12 +173,14 @@ def settings(ns: str) -> dict[str, Any]:
         **info,
         "name": row["name"] if row else ns,
         "main_override": str((_overrides().get(ns) or {}).get("main_tex") or ""),
+        "extra_override": [str(x) for x in (_overrides().get(ns) or {}).get("extra_tex") or []],
         "candidates": tex_roots(project) if project else [],
     }
 
 
 def save_settings(ns: str, *, name: str | None = None, path: str = "", kind: str = "auto",
-                  main_tex: str = "", color: str = "", create: bool = False) -> dict[str, Any]:
+                  main_tex: str = "", extra_tex: list[str] | None = None, color: str = "",
+                  create: bool = False) -> dict[str, Any]:
     if kind not in ("auto", "writing", "code"):
         raise ValueError("类型只能是 auto / writing / code")
     directory = Path(os.path.expanduser(path.strip())) if path.strip() else None
@@ -160,13 +188,16 @@ def save_settings(ns: str, *, name: str | None = None, path: str = "", kind: str
         if not directory.is_dir():
             raise ValueError(f"目录不存在: {directory}")
         directory = directory.resolve()
-    if main_tex:
+    extra_tex = [str(x).strip() for x in (extra_tex or []) if str(x).strip() and str(x).strip() != main_tex]
+    if len(extra_tex) > 3:
+        raise ValueError("附加文档最多 3 个")
+    for doc in ([main_tex] if main_tex else []) + extra_tex:
         if directory is None and not _project_dir(ns):
-            raise ValueError("先设置项目目录，才能选主文件")
+            raise ValueError("先设置项目目录，才能选文档")
         base = directory or _project_dir(ns).resolve()
-        target = (base / main_tex).resolve()
+        target = (base / doc).resolve()
         if not (target.is_file() and target.is_relative_to(base) and target.suffix == ".tex"):
-            raise ValueError(f"主文件不在项目目录里: {main_tex}")
+            raise ValueError(f"文档不在项目目录里: {doc}")
     with closing(db.connect()) as conn:
         exists = conn.execute("SELECT 1 FROM namespaces WHERE id = ?", (ns,)).fetchone()
         if create and exists:
@@ -186,11 +217,13 @@ def save_settings(ns: str, *, name: str | None = None, path: str = "", kind: str
                               namespace=ns, has_git=(directory / ".git").exists(), source="manual")
         conn.commit()
     overrides = _overrides()
-    entry = {k: v for k, v in (overrides.get(ns) or {}).items() if k not in ("kind", "main_tex")}
+    entry = {k: v for k, v in (overrides.get(ns) or {}).items() if k not in ("kind", "main_tex", "extra_tex")}
     if kind != "auto":
         entry["kind"] = kind
     if main_tex and kind != "code":
         entry["main_tex"] = main_tex
+    if extra_tex and kind != "code":
+        entry["extra_tex"] = extra_tex
     if entry:
         overrides[ns] = entry
     else:
@@ -207,11 +240,17 @@ def kinds(namespaces: list[str]) -> dict[str, str]:
     return {ns: detect(ns)["kind"] for ns in namespaces}
 
 
-def pdf_path(ns: str) -> Path | None:
+def _doc(info: dict[str, Any], index: int) -> dict[str, Any] | None:
+    docs = info.get("docs") or []
+    return docs[index] if 0 <= index < len(docs) else None
+
+
+def pdf_path(ns: str, doc: int = 0) -> Path | None:
     info = detect(ns)
-    if info["kind"] != "writing" or not info["pdf"]:
+    entry = _doc(info, doc) if info["kind"] == "writing" else None
+    if not entry:
         return None
-    path = Path(info["path"]) / info["pdf"]
+    path = Path(info["path"]) / entry["pdf"]
     return path if path.is_file() else None
 
 
@@ -278,10 +317,10 @@ def set_label(session: str, label: str) -> None:
 def status(ns: str) -> dict[str, Any]:
     """Detection plus live bits the workspace polls: PDF freshness and the writer agents."""
     info = detect(ns)
-    pdf = pdf_path(ns)
-    stat = pdf.stat() if pdf else None
-    info["pdf_mtime"] = int(stat.st_mtime) if stat else 0
-    info["pdf_size"] = stat.st_size if stat else 0
+    for i, entry in enumerate(info["docs"]):
+        pdf = pdf_path(ns, i)
+        entry["pdf_mtime"] = int(pdf.stat().st_mtime) if pdf else 0
+    info["pdf_mtime"] = info["docs"][0]["pdf_mtime"] if info["docs"] else 0
     info["agents"] = agents(ns) if info["kind"] == "writing" else []
     info["compiling"] = _COMPILE_LOCKS.get(ns, threading.Lock()).locked()
     return info
@@ -295,30 +334,47 @@ def _compile_script() -> Path:
     raise FileNotFoundError("缺少 paper_compile.sh，请重新运行 ./install.sh")
 
 
-def compile_pdf(ns: str, timeout: float = 600.0) -> dict[str, Any]:
+def _compile_one(project: Path, entry: dict[str, Any], timeout: float) -> dict[str, Any]:
+    started = time.monotonic()
+    # Shares a lock with the writer agents, so concurrent builds queue instead of clobbering .aux files.
+    cmd = [str(_compile_script()), entry["dir"], Path(entry["tex"]).name]
+    try:
+        proc = subprocess.run(cmd, cwd=entry["dir"], capture_output=True, text=True, errors="replace", timeout=timeout)
+        output, code = proc.stdout + proc.stderr, proc.returncode
+    except subprocess.TimeoutExpired:
+        output, code = f"编译超过 {int(timeout)} 秒，已停止", 124
+    errors = [line for line in output.splitlines() if re.match(r"^\S+\.tex:\d+:", line) or line.startswith("! ")]
+    return {
+        "doc": entry["tex"],
+        "label": entry["label"],
+        "ok": code == 0,
+        "seconds": round(time.monotonic() - started, 1),
+        "errors": errors[:20],
+        "log_tail": "\n".join(output.splitlines()[-40:]),
+    }
+
+
+def compile_pdf(ns: str, doc: int | None = None, timeout: float = 600.0) -> dict[str, Any]:
+    """Compile one document (index into docs) or, with doc=None, all of them in order."""
     info = detect(ns, fresh=True)
     if info["kind"] != "writing":
         raise ValueError(f"{ns} 不是写作项目")
+    targets = info["docs"] if doc is None else [d for d in [_doc(info, doc)] if d]
+    if not targets:
+        raise ValueError("没有这个文档")
     lock = _COMPILE_LOCKS.setdefault(ns, threading.Lock())
     if not lock.acquire(blocking=False):
         raise RuntimeError("正在编译中，请稍候")
     try:
         started = time.monotonic()
-        # Shares a lock with the writer agents, so concurrent builds queue instead of clobbering .aux files.
-        cmd = [str(_compile_script()), info["paper_dir"], Path(info["main_tex"]).name]
-        try:
-            proc = subprocess.run(cmd, cwd=info["paper_dir"], capture_output=True, text=True,
-                                  errors="replace", timeout=timeout)
-            output, code = proc.stdout + proc.stderr, proc.returncode
-        except subprocess.TimeoutExpired:
-            output, code = f"编译超过 {int(timeout)} 秒，已停止", 124
-        errors = [line for line in output.splitlines() if re.match(r"^\S+\.tex:\d+:", line) or line.startswith("! ")]
+        results = [_compile_one(Path(info["path"]), entry, timeout) for entry in targets]
+        failed = [r for r in results if not r["ok"]]
         return {
-            "ok": code == 0,
+            "ok": not failed,
             "seconds": round(time.monotonic() - started, 1),
-            "command": f"paper_compile.sh {info['main_tex']}",
-            "errors": errors[:20],
-            "log_tail": "\n".join(output.splitlines()[-40:]),
+            "results": results,
+            "errors": failed[0]["errors"] if failed else [],
+            "log_tail": failed[0]["log_tail"] if failed else results[-1]["log_tail"],
         }
     finally:
         lock.release()
