@@ -193,12 +193,17 @@ def describe(items: list[dict[str, Any]], bindings: dict[str, tuple[str, str]], 
         kind = item.get("kind", "other")
         if kind == "agy":
             # Commander sessions follow the launcher naming (Aagy_*, chief); other AGY sessions are the user's own.
-            group = "commander" if name.startswith(("Aagy_", "Bagy_", "Cagy_")) or name == "chief" else "writer"
+            group = "commander" if name.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or name == "chief" else "writer"
         elif kind in ("claude", "codex"):
             group = kind
         else:
             group = "other"
         owner, task = bindings.get(name, ("", ""))
+        if name.startswith("Acmd_") and not task:
+            # A per-task commander: Acmd_<task slug>, e.g. Acmd_ask-003 -> ASK-003.
+            slug = name[len("Acmd_"):]
+            task = next((tid for tid in tasks if re.sub(r"[^a-z0-9-]", "-", tid.lower()) == slug), "")
+            owner = "cmd-" + slug
         out.append({
             **{k: item.get(k) for k in ("session", "kind", "state", "state_detail", "is_working",
                                         "cwd", "pane_tail", "model", "context_pct")},

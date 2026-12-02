@@ -5,7 +5,7 @@
 | 输入 | owner_id | 角色手册（相对本目录） | 负责的决定 |
 |---|---|---|---|
 | 新需求、跨项目取舍、未指派事项 | chief | roles/l1-chief.md | 顶层总管 L1 确认范围，创建任务，分派负责人 |
-| 功能开发、缺陷修复与测试 | dev-commander | agents/dev-commander/agent.md | 本机研发总管，交给 Claude Code 实现并验收 |
+| 功能开发、缺陷修复与测试 | cmd-<任务ID>（每张任务卡一个，看板自动启动） | agents/dev-commander/agent.md | 本机研发总管，交给 Claude Code 实现并验收 |
 | 写作、改文章 | 机主本人 | agents/writer/agent.md | 机主直接与 AGY 写作会话协作，不经任务总线 |
 | 调研比较、证据整理与验证 | research-commander | roles/l2-commander.md | 常驻 L2 组织调研，核验结论 |
 | 一次性查找或质量复核 | 由相应 L2 接收结果 | roles/l3-flash-scout.md 或 roles/l3-qa-reviewer.md | 短命 L3 返回证据后结束 |

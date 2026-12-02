@@ -52,6 +52,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import cc as cc_cli  # noqa: E402
+import commanders  # noqa: E402
 import db  # noqa: E402
 import knowledge  # noqa: E402
 import live_codex  # noqa: E402
@@ -302,6 +303,7 @@ class CodexEventBridge(threading.Thread):
                 self._publish(name, binding, "claude_gone", tail)
 
     def run(self):
+        tick = 0
         while not SHUTDOWN_EVENT.is_set():
             try:
                 items = LIVE_CACHE.refresh()
@@ -309,7 +311,42 @@ class CodexEventBridge(threading.Thread):
                     self.poll(items)
             except Exception as exc:
                 print(f"CodexEventBridge: {exc}", file=sys.stderr, flush=True)
+            if tick % 3 == 0:
+                try:
+                    commanders.tend()
+                except Exception as exc:
+                    print(f"commanders.tend: {exc}", file=sys.stderr, flush=True)
+            tick += 1
             SHUTDOWN_EVENT.wait(10)
+
+
+def _dispatch_task(task_id: str, *, reason: str, background: bool = False) -> dict[str, Any] | None:
+    """Wake whoever works on a task: its own local commander, or the commander of a remote host."""
+    with closing(db.connect()) as conn:
+        task = db.get_task(conn, task_id)
+        local = commanders.handles(conn, task)
+        target_host = "" if local else db.resolve_task_target_host(conn, task)
+    def after(res: dict[str, Any]) -> None:
+        SSE_BROKER.publish("refresh", {"reason": "commander", "task_id": task_id})
+    if local:
+        if background:
+            commanders.ensure_async(task_id, reason=reason, on_done=after)
+            return None
+        res = commanders.ensure(task_id, reason=reason)
+        after(res)
+        return res
+    if not target_host:
+        return None
+    def probe(hid: str, r: dict[str, Any]) -> None:
+        if r.get("started") or r.get("healed") or not r.get("ok"):
+            FLEET_MONITOR.probe_one(hid)
+            SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot())
+    if background:
+        ssh_fleet.trigger_host_commander_async(target_host, reason=reason, force=True, on_done=probe)
+        return None
+    res = ssh_fleet.ensure_host_commander_running(target_host, reason=reason, actor="auto-dispatch", force=True)
+    threading.Thread(target=probe, args=(target_host, res), daemon=True).start()
+    return res
 
 
 class SSEBroker:
@@ -510,8 +547,8 @@ def _auto_heal_pending_commanders(snap: dict[str, Any], heal_cooldown_ts: dict[s
     healed_any = False
     for h in snap.get("hosts") or []:
         hid = h.get("id") or ""
-        if hid not in pending_hosts or not h.get("ok"):
-            continue
+        if hid not in pending_hosts or not h.get("ok") or h.get("is_local") or db.is_local_host_id(hid):
+            continue  # Local task commanders are tended by commanders.tend().
         dg = h.get("diag") or {}
         if not (dg.get("launcher_exists") and dg.get("agy_installed") and dg.get("agy_logged_in")):
             continue
@@ -2009,23 +2046,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
                 SSE_BROKER.publish("refresh", {"reason": "new_question", "task_id": res["task"]["id"]})
-                target_host = res["task"].get("host") or qhost
-                dispatch_info = None
-                if target_host:
-                    dispatch_info = ssh_fleet.ensure_host_commander_running(
-                        target_host,
-                        reason=f"question:{res['task']['id']}",
-                        actor="auto-dispatch",
-                        force=True,
-                    )
-                    if dispatch_info.get("started") or dispatch_info.get("healed") or not dispatch_info.get("ok"):
-                        threading.Thread(
-                            target=lambda: (
-                                FLEET_MONITOR.probe_one(target_host),
-                                SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot()),
-                            ),
-                            daemon=True,
-                        ).start()
+                dispatch_info = _dispatch_task(res["task"]["id"], reason=f"question:{res['task']['id']}")
                 self._send_json({"ok": True, **res, "dispatch": dispatch_info}, status=201)
                 return
 
@@ -2078,19 +2099,8 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             choice_code=str(body.get("choice_code") or ""),
                             comment=str(body.get("comment") or ""),
                         )
-                        target_host = db.resolve_task_target_host(conn, res.get("task"))
                         SSE_BROKER.publish("refresh", {"reason": "approve", "task_id": task_id})
-                        if target_host:
-                            ssh_fleet.trigger_host_commander_async(
-                                target_host,
-                                reason=f"approve:{task_id}",
-                                force=True,
-                                on_done=lambda hid, r: (
-                                    (FLEET_MONITOR.probe_one(hid), SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot()))
-                                    if (r.get("started") or r.get("healed") or not r.get("ok"))
-                                    else None
-                                ),
-                            )
+                        _dispatch_task(task_id, reason=f"approve:{task_id}", background=True)
                         self._send_json({"ok": True, **res})
                         return
                     if action == "comment":
@@ -2099,19 +2109,8 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             task_id=task_id,
                             comment=str(body.get("comment") or ""),
                         )
-                        target_host = db.resolve_task_target_host(conn, res.get("task"))
                         SSE_BROKER.publish("refresh", {"reason": "comment", "task_id": task_id})
-                        if target_host:
-                            ssh_fleet.trigger_host_commander_async(
-                                target_host,
-                                reason=f"comment:{task_id}",
-                                force=True,
-                                on_done=lambda hid, r: (
-                                    (FLEET_MONITOR.probe_one(hid), SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot()))
-                                    if (r.get("started") or r.get("healed") or not r.get("ok"))
-                                    else None
-                                ),
-                            )
+                        _dispatch_task(task_id, reason=f"comment:{task_id}", background=True)
                         self._send_json({"ok": True, **res})
                         return
                     if action == "reply":
@@ -2173,23 +2172,8 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             note=str(body.get("note") or ""),
                             actor=str(body.get("actor") or "chief"),
                         )
-                        target_host = db.resolve_task_target_host(conn, task)
                         SSE_BROKER.publish("refresh", {"reason": "assign", "task_id": task_id})
-                        dispatch_info = None
-                        if target_host:
-                            dispatch_info = ssh_fleet.ensure_host_commander_running(
-                                target_host,
-                                reason=f"assign:{task_id}",
-                                actor=str(body.get("actor") or "web-user"),
-                                force=True,
-                            )
-                            threading.Thread(
-                                target=lambda: (
-                                    FLEET_MONITOR.probe_one(target_host),
-                                    SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot()),
-                                ),
-                                daemon=True,
-                            ).start()
+                        dispatch_info = _dispatch_task(task_id, reason=f"assign:{task_id}")
                         self._send_json({"ok": True, "task": task, "dispatch": dispatch_info})
                         return
                     if action == "takeover":
@@ -2203,24 +2187,8 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                             actor=str(body.get("actor") or "User"),
                         )
                         task = res_tk["task"]
-                        target_host = db.resolve_task_target_host(conn, task)
                         SSE_BROKER.publish("refresh", {"reason": "takeover", "task_id": task_id})
-                        dispatch_info = None
-                        if target_host:
-                            dispatch_info = ssh_fleet.ensure_host_commander_running(
-                                target_host,
-                                reason=f"takeover:{task_id}",
-                                actor=str(body.get("actor") or "web-user"),
-                                force=True,
-                                force_restart=bool(body.get("restart", False)),
-                            )
-                            threading.Thread(
-                                target=lambda: (
-                                    FLEET_MONITOR.probe_one(target_host),
-                                    SSE_BROKER.publish("fleet", FLEET_MONITOR.get_snapshot()),
-                                ),
-                                daemon=True,
-                            ).start()
+                        dispatch_info = _dispatch_task(task_id, reason=f"takeover:{task_id}")
                         self._send_json({"ok": True, **res_tk, "dispatch": dispatch_info})
                         return
                     if action == "log":
