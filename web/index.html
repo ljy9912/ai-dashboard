@@ -3996,6 +3996,7 @@ const state = {
   motion: document.documentElement.getAttribute("data-motion") || "rich",
   namespace: localStorage.getItem("cc_ns") || "all",
   tlOrder: localStorage.getItem("cc_tl_order") || "asc",
+  detailLandOnLatest: false, // 打开卡片/切换时停到最新一条，而不是详情顶部
   heroCollapsed: localStorage.getItem("cc_hero_collapsed") === "1",
   view: localStorage.getItem("cc_view") || "sessions",
   sessionsData: null,
@@ -8470,6 +8471,7 @@ async function openDetail(taskId, opts = {}) {
   state.activeTaskOpenedAt = Date.now();
   state.activeTaskUnreadCount = 0;
   state.scrollToReplyOnNextRender = Boolean(opts && opts.scrollToReply);
+  state.detailLandOnLatest = !state.scrollToReplyOnNextRender;
   state.detailMetaSig = "";
   state.detailEventIds = new Set();
   state.activeDossierData = null;
@@ -8770,6 +8772,31 @@ function buildTimelineItemHtml(ev, isNew = false) {
     ${ev.title && !hideRedundantTitle ? `<div class="tl-title">${esc(ev.title)}</div>` : ""}
     <div class="tl-body">${renderEventBody(ev)}</div>
   </div>`;
+}
+
+// 最新一条事件在时间线的哪一端：正序（asc）在底部，最新在前（desc）在顶部。
+// 打开卡片或切换排序时直接落过去，省得每次手动翻。时间线条目用了 content-visibility:auto，
+// 首屏高度是估算值，所以滚动后再校正一两帧。
+function landOnLatestTimeline(body) {
+  let cancelled = false;
+  const cancel = () => { cancelled = true; };
+  const opts = { once: true, passive: true };
+  body.addEventListener("wheel", cancel, opts);
+  body.addEventListener("touchstart", cancel, opts);
+  body.addEventListener("keydown", cancel, opts);
+  const pin = () => {
+    if (cancelled || !body.isConnected) return;
+    if (state.tlOrder === "desc") {
+      const newest = body.querySelector("#detail-timeline [data-event-id]");
+      if (newest) newest.scrollIntoView({ block: "start" });
+      else body.scrollTop = 0;
+    } else {
+      body.scrollTop = body.scrollHeight;
+    }
+  };
+  pin();
+  requestAnimationFrame(() => requestAnimationFrame(pin));
+  setTimeout(() => { pin(); }, 160);
 }
 
 async function refreshDrawer(force = false, scrollToNewest = false) {
@@ -9353,6 +9380,7 @@ async function refreshDrawer(force = false, scrollToNewest = false) {
   });
   body.querySelector("#btn-tl-order")?.addEventListener("click", () => {
     state.tlOrder = state.tlOrder === "asc" ? "desc" : "asc";
+    state.detailLandOnLatest = true;
     try { localStorage.setItem("cc_tl_order", state.tlOrder); } catch (e) {}
     refreshDrawer(true, false);
   });
@@ -9416,6 +9444,9 @@ async function refreshDrawer(force = false, scrollToNewest = false) {
   } else if (scrollToNewest && events.length) {
     const newestId = events[events.length - 1].id;
     body.querySelector(`[data-event-id="${newestId}"]`)?.scrollIntoView({ behavior: state.motion === "minimal" ? "auto" : "smooth", block: "nearest" });
+  } else if (state.detailLandOnLatest) {
+    state.detailLandOnLatest = false;
+    landOnLatestTimeline(body);
   } else if (!isFirstRender) {
     body.scrollTop = prevScrollTop;
   } else {
