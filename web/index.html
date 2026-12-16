@@ -13,7 +13,8 @@
     }
     var valid = {
       "warm-paper": 1, "soft-midnight": 1, "matcha-calm": 1, "quant-amber": 1, "sunset-dusk": 1,
-      "elysia": 1, "maltese-white": 1, "maltese-golden": 1, "imperial": 1, "mem": 1, "lili-press": 1
+      "elysia": 1, "maltese-white": 1, "maltese-golden": 1, "imperial": 1, "mem": 1, "lili-press": 1,
+      "cat-abstract": 1, "cat-photo": 1
     };
     var saved = "";
     try { saved = localStorage.getItem("cc_skin") || ""; } catch (e) {}
@@ -771,6 +772,149 @@
   [data-skin="lili-press"] .stamp-badge {
     border-width: 1.5px;
     letter-spacing: 0.03em;
+  }
+
+  /* ⑫ 水墨猫影 · 抽象线稿 */
+  [data-skin="cat-abstract"] {
+    color-scheme: light;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --bg: #EDEBE7;
+    --bg-pattern: radial-gradient(rgba(58, 53, 48, 0.09) 1px, transparent 1px);
+    --bg-pattern-size: 22px 22px;
+    --surface: #F8F7F4;
+    --surface-2: #E8E5E0;
+    --surface-hover: #DED9D3;
+    --topbar-bg: rgba(248, 247, 244, 0.91);
+    --border: #CCCAC5;
+    --border-strong: #7B7268;
+    --text: #1E1C1A;
+    --text-muted: #4A453F;
+    --text-subtle: #7B7268;
+    --primary: #3A3530;
+    --primary-soft: rgba(58, 53, 48, 0.10);
+    --primary-ring: rgba(58, 53, 48, 0.26);
+    --on-primary: #F8F7F4;
+    --danger: #B53330;
+    --danger-soft: rgba(181, 51, 48, 0.11);
+    --warn: #A07428;
+    --warn-soft: rgba(160, 116, 40, 0.12);
+    --success: #3D6E50;
+    --success-soft: rgba(61, 110, 80, 0.11);
+    --purple: #6A5878;
+    --purple-soft: rgba(106, 88, 120, 0.12);
+    --info: #3D6278;
+    --info-soft: rgba(61, 98, 120, 0.12);
+    --shadow-sm: 0 2px 5px rgba(30, 28, 26, 0.07);
+    --shadow-md: 0 8px 22px rgba(30, 28, 26, 0.11);
+    --shadow-lg: 0 26px 56px rgba(30, 28, 26, 0.18);
+    --rec-sheen: linear-gradient(110deg, transparent 22%, rgba(58, 53, 48, 0.12) 50%, transparent 78%);
+    --stamp-bg: rgba(58, 53, 48, 0.08);
+    --stamp-border: #3A3530;
+    --stamp-text: #1E1C1A;
+    --kbd-bg: rgba(123, 114, 104, 0.10);
+    --new-flash: rgba(58, 53, 48, 0.09);
+    --backdrop: rgba(20, 18, 16, 0.44);
+    --table-head: #E4E0DB;
+    --table-stripe: rgba(58, 53, 48, 0.030);
+    --hero-base: #E8E5E0;
+    --hero-fallback: linear-gradient(125deg, #E8E5E0 0%, #E0DBD5 100%);
+  }
+  [data-skin="cat-abstract"] .hero-card:not(.collapsed) { min-height: 162px; }
+  [data-skin="cat-abstract"] .hero-art-img {
+    filter: grayscale(1) contrast(1.08);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 14%, #000 32%, #000 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 14%, #000 32%, #000 100%);
+  }
+  [data-skin="cat-abstract"] .hero-scrim {
+    background: linear-gradient(
+      90deg,
+      var(--hero-base) 0%,
+      var(--hero-base) 42%,
+      color-mix(in srgb, var(--hero-base) 62%, transparent) 56%,
+      transparent 68%
+    );
+  }
+  [data-skin="cat-abstract"] .hero-mascot {
+    width: 72px; height: 72px; border-radius: 14px;
+    border: 2px solid rgba(58, 53, 48, 0.36);
+    box-shadow: 3px 3px 0 rgba(30, 28, 26, 0.16);
+    background: #E0DBD4;
+  }
+  [data-skin="cat-abstract"] .hero-mascot:hover {
+    border-color: #3A3530;
+    box-shadow: 4px 4px 0 rgba(30, 28, 26, 0.26), 0 0 0 3px rgba(58, 53, 48, 0.12);
+  }
+
+  /* ⑬ 猫咪写真 · 暖光猫窝 */
+  [data-skin="cat-photo"] {
+    color-scheme: light;
+    --radius: 14px;
+    --radius-sm: 9px;
+    --bg: #F4EDE3;
+    --bg-pattern: radial-gradient(rgba(139, 94, 57, 0.08) 1px, transparent 1px);
+    --bg-pattern-size: 20px 20px;
+    --surface: #FDFAF5;
+    --surface-2: #EDE3D6;
+    --surface-hover: #E5D8C7;
+    --topbar-bg: rgba(253, 250, 245, 0.91);
+    --border: #DCCCBA;
+    --border-strong: #A07758;
+    --text: #2E2318;
+    --text-muted: #60472E;
+    --text-subtle: #907460;
+    --primary: #8B5839;
+    --primary-soft: rgba(139, 88, 57, 0.11);
+    --primary-ring: rgba(139, 88, 57, 0.28);
+    --on-primary: #FDFAF5;
+    --danger: #C0433A;
+    --danger-soft: rgba(192, 67, 58, 0.11);
+    --warn: #B88020;
+    --warn-soft: rgba(184, 128, 32, 0.13);
+    --success: #3D7055;
+    --success-soft: rgba(61, 112, 85, 0.12);
+    --purple: #7E5888;
+    --purple-soft: rgba(126, 88, 136, 0.12);
+    --info: #426880;
+    --info-soft: rgba(66, 104, 128, 0.12);
+    --shadow-sm: 0 2px 6px rgba(46, 35, 24, 0.07);
+    --shadow-md: 0 8px 24px rgba(46, 35, 24, 0.11);
+    --shadow-lg: 0 26px 58px rgba(46, 35, 24, 0.18);
+    --rec-sheen: linear-gradient(110deg, transparent 22%, rgba(196, 137, 90, 0.18) 50%, transparent 78%);
+    --stamp-bg: rgba(139, 88, 57, 0.09);
+    --stamp-border: #8B5839;
+    --stamp-text: #6A3E24;
+    --kbd-bg: rgba(160, 119, 88, 0.10);
+    --new-flash: rgba(139, 88, 57, 0.11);
+    --backdrop: rgba(40, 28, 18, 0.42);
+    --table-head: #EAE0D2;
+    --table-stripe: rgba(139, 88, 57, 0.032);
+    --hero-base: #EEE5D8;
+    --hero-fallback: linear-gradient(125deg, #EEE5D8 0%, #E8DCCB 100%);
+  }
+  [data-skin="cat-photo"] .hero-card:not(.collapsed) { min-height: 162px; }
+  [data-skin="cat-photo"] .hero-art-img {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 14%, #000 32%, #000 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.42) 14%, #000 32%, #000 100%);
+  }
+  [data-skin="cat-photo"] .hero-scrim {
+    background: linear-gradient(
+      90deg,
+      var(--hero-base) 0%,
+      var(--hero-base) 44%,
+      color-mix(in srgb, var(--hero-base) 60%, transparent) 57%,
+      transparent 70%
+    );
+  }
+  [data-skin="cat-photo"] .hero-mascot {
+    width: 72px; height: 72px; border-radius: 18px;
+    border: 2px solid rgba(139, 88, 57, 0.36);
+    box-shadow: 0 6px 18px rgba(46, 35, 24, 0.14);
+    background: #E8DCCB;
+  }
+  [data-skin="cat-photo"] .hero-mascot:hover {
+    border-color: #8B5839;
+    box-shadow: 0 8px 22px rgba(46, 35, 24, 0.22), 0 0 0 3px rgba(139, 88, 57, 0.14);
   }
 
   /* ======================== Global Base ======================== */
@@ -3211,15 +3355,15 @@
         <button class="btn btn-sm notify-btn has-ripple mob-secondary" id="btn-desktop-notify" title="开启浏览器桌面通知（网页在后台时收到新回复或新待拍板自动提醒）"><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span id="desktop-notify-label">桌面通知</span></button>
 
         <div class="skin-picker-wrap mob-secondary">
-          <button class="skin-trigger has-ripple" id="btn-skin-picker" aria-haspopup="true" aria-expanded="false" title="切换 11 套主题皮肤与动效模式（快捷键 1–9 / 0 / -）">
+          <button class="skin-trigger has-ripple" id="btn-skin-picker" aria-haspopup="true" aria-expanded="false" title="        切换 13 套主题皮肤与动效模式（快捷键 1–9 / 0 / - / = / [）">
             <span class="skin-swatch-dot" id="skin-cur-dot"></span>
             <span id="skin-cur-name">暖纸书房</span>
             <span style="font-size:10px; opacity:0.7;">▾</span>
           </button>
           <div class="skin-popover" id="skin-popover" role="menu">
             <div class="skin-pop-title">
-              <span>主题画廊 · 11 套精选皮肤</span>
-              <span style="font-size:11px; font-weight:500; color:var(--text-subtle);">按 <kbd>1</kbd>–<kbd>9</kbd>/<kbd>0</kbd>/<kbd>-</kbd> 随时切换</span>
+              <span>主题画廊 · 13 套精选皮肤</span>
+              <span style="font-size:11px; font-weight:500; color:var(--text-subtle);">按 <kbd>1</kbd>–<kbd>9</kbd>/<kbd>0</kbd>/<kbd>-</kbd>/<kbd>=</kbd>/<kbd>[</kbd> 随时切换</span>
             </div>
             <div class="skin-gallery">
               <div class="skin-col">
@@ -3227,7 +3371,7 @@
                 <div class="skin-list" id="skin-list-classic"></div>
               </div>
               <div class="skin-col">
-                <div class="skin-group-label"><span>灵魂主题 (6)</span><span>专属插画 & 印章</span></div>
+                <div class="skin-group-label"><span>灵魂主题 (8)</span><span>专属插画 & 印章</span></div>
                 <div class="skin-list" id="skin-list-soul"></div>
               </div>
             </div>
@@ -3871,7 +4015,7 @@
 
 <div class="toast-wrap" id="toast-wrap"></div>
 
-<script src="assets/theme-copy.js?v=1"></script>
+<script src="assets/theme-copy.js?v=2"></script>
 <script>
 const SKINS = [
   {
@@ -3961,6 +4105,22 @@ const SKINS = [
     particles: ["#CE5832", "#C58A24", "#3D7E8A", "#9E6A43", "#E88B5A"],
     particleStyle: "tanuki-press",
     banner: "assets/banner-lili.png?v=2", mascot: "assets/mascot-lili.png?v=2",
+  },
+  {
+    id: "cat-abstract", group: "soul", key: "=",
+    name: "水墨猫影 · 线稿抽象",
+    swatches: ["#EDEBE7", "#F8F7F4", "#3A3530"],
+    particles: ["#3A3530", "#7B7268", "#CCCAC5", "#1E1C1A", "#908880"],
+    particleStyle: "cat-paw",
+    banner: "assets/banner-cat-abstract.png", mascot: "assets/mascot-cat-abstract.png",
+  },
+  {
+    id: "cat-photo", group: "soul", key: "[",
+    name: "猫咪写真 · 暖光猫窝",
+    swatches: ["#F4EDE3", "#FDFAF5", "#8B5839"],
+    particles: ["#8B5839", "#C4895A", "#DCB98A", "#60472E", "#E8C9A0"],
+    particleStyle: "cat-paw",
+    banner: "assets/banner-cat-photo.png", mascot: "assets/mascot-cat-photo.png",
   },
 ].map(skin => ({ ...skin, ...window.CC_THEME_COPY[skin.id] }));
 
@@ -4767,6 +4927,8 @@ function renderHero() {
     : sk.id === "maltese-golden" ? "工作小金毛"
     : sk.id === "mem" ? "迷迷"
     : sk.id === "lili-press" ? "Gemi狸"
+    : sk.id === "cat-abstract" ? "水墨猫"
+    : sk.id === "cat-photo" ? "橘猫"
     : sk.name.split(" · ")[0];
   mascotWrap.title = isSoulMascot ? `点一点 ${mascotLabel} 聊聊～` : "点一点，听句主题寄语";
   mascotImg.onload = () => mascotWrap.classList.add("loaded");
@@ -4909,7 +5071,7 @@ function syncAmbientLoop() {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (ambientRaf) { cancelAnimationFrame(ambientRaf); clearTimeout(ambientRaf); ambientRaf = 0; }
-  const mode = (state.skin === "elysia" || state.skin === "maltese-white" || state.skin === "maltese-golden" || state.skin === "mem" || state.skin === "lili-press") ? state.skin : "";
+  const mode = (state.skin === "elysia" || state.skin === "maltese-white" || state.skin === "maltese-golden" || state.skin === "mem" || state.skin === "lili-press" || state.skin === "cat-abstract" || state.skin === "cat-photo") ? state.skin : "";
   if (state.motion === "minimal" || !mode) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     return;
@@ -4998,7 +5160,6 @@ function syncAmbientLoop() {
         }
         ctx.restore();
       } else if (mode === "lili-press") {
-        // Lili Press: playful tanuki paws, brass camera-flash stars & coral newsroom confetti near margins
         p.x += p.vx + Math.sin(t + p.phase) * 0.22;
         p.y += p.vy;
         p.rot = Math.sin(t * 0.95 + p.phase) * 0.28;
@@ -5021,6 +5182,59 @@ function syncAmbientLoop() {
         } else {
           ctx.fillStyle = "#CE5832";
           ctx.fillRect(-p.r * 0.95, -p.r * 0.55, p.r * 1.9, p.r * 1.1);
+        }
+        ctx.restore();
+      } else if (mode === "cat-abstract") {
+        // ink-wash cat: dark paw prints and tiny fish shapes, monochrome
+        p.x += p.vx + Math.sin(t * 0.8 + p.phase) * 0.18;
+        p.y += p.vy;
+        p.rot = Math.sin(t * 0.7 + p.phase) * 0.20;
+        if (p.y < -18) {
+          p.y = canvas.height + 14;
+          p.x = Math.random() < 0.5 ? Math.random() * canvas.width * 0.16 : canvas.width * (0.84 + Math.random() * 0.16);
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.kind === 0) {
+          ctx.fillStyle = "#3A3530";
+          drawTinyPaw(ctx, p.r * 0.70);
+        } else if (p.kind === 1) {
+          const twinkle = 0.60 + 0.40 * Math.sin(t * 2.0 + p.phase);
+          ctx.globalAlpha = p.alpha * twinkle;
+          ctx.fillStyle = "#7B7268";
+          drawFourPointStar(ctx, p.r * 1.10);
+        } else {
+          ctx.fillStyle = "#CCCAC5";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.3, p.r * 0.52, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      } else if (mode === "cat-photo") {
+        // warm photo cat: caramel paw prints, cream stars, soft hearts
+        p.x += p.vx + Math.sin(t * 0.9 + p.phase) * 0.20;
+        p.y += p.vy;
+        p.rot = Math.sin(t * 0.85 + p.phase) * 0.22;
+        if (p.y < -18) {
+          p.y = canvas.height + 14;
+          p.x = Math.random() < 0.5 ? Math.random() * canvas.width * 0.16 : canvas.width * (0.84 + Math.random() * 0.16);
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.kind === 0) {
+          ctx.fillStyle = "#8B5839";
+          drawTinyPaw(ctx, p.r * 0.70);
+        } else if (p.kind === 1) {
+          const twinkle = 0.60 + 0.40 * Math.sin(t * 2.2 + p.phase);
+          ctx.globalAlpha = p.alpha * 1.2 * twinkle;
+          ctx.fillStyle = "#C4895A";
+          drawTinyStar5(ctx, p.r * 0.90);
+        } else {
+          ctx.fillStyle = "#DCB98A";
+          drawTinyHeart(ctx, p.r * 1.05);
         }
         ctx.restore();
       } else if (mode === "maltese-white") {
@@ -5302,6 +5516,26 @@ function triggerApprovalFx(originEl, mini = false) {
         } else {
           ctx.fillStyle = "#CE5832";
           ctx.fillRect(-pt.size * 0.95, -pt.size * 0.52, pt.size * 1.9, pt.size * 1.04);
+        }
+      } else if (style === "cat-paw") {
+        if (pt.kind === 0) {
+          drawTinyPaw(ctx, pt.size * 0.70);
+        } else if (pt.kind === 1) {
+          ctx.beginPath();
+          ctx.arc(0, -pt.size * 0.6, pt.size * 0.56, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.arc(-pt.size * 0.6, -pt.size * 0.3, pt.size * 0.34, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.arc(pt.size * 0.6, -pt.size * 0.3, pt.size * 0.34, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(0, pt.size * 0.3, pt.size * 0.6, pt.size * 0.46, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(0, -pt.size * 0.9);
+          ctx.bezierCurveTo(pt.size * 0.5, -pt.size * 0.9, pt.size * 0.7, -pt.size * 0.3, pt.size * 0.7, pt.size * 0.3);
+          ctx.bezierCurveTo(pt.size * 0.7, pt.size * 0.9, -pt.size * 0.7, pt.size * 0.9, -pt.size * 0.7, pt.size * 0.3);
+          ctx.bezierCurveTo(-pt.size * 0.7, -pt.size * 0.3, -pt.size * 0.5, -pt.size * 0.9, 0, -pt.size * 0.9);
+          ctx.closePath(); ctx.fill();
         }
       } else if (style === "imperial" && pt.kind === 1) {
         ctx.fillRect(-pt.size * 0.9, -pt.size * 0.9, pt.size * 1.8, pt.size * 1.8);
@@ -10411,6 +10645,10 @@ document.addEventListener("keydown", (e) => {
     if (SKINS[9]) applySkin(SKINS[9].id, true);
   } else if (e.key === "-") {
     if (SKINS[10]) applySkin(SKINS[10].id, true);
+  } else if (e.key === "=") {
+    if (SKINS[11]) applySkin(SKINS[11].id, true);
+  } else if (e.key === "[") {
+    if (SKINS[12]) applySkin(SKINS[12].id, true);
   }
 });
 
