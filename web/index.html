@@ -14,7 +14,7 @@
     var valid = {
       "warm-paper": 1, "soft-midnight": 1, "matcha-calm": 1, "quant-amber": 1, "sunset-dusk": 1,
       "elysia": 1, "maltese-white": 1, "maltese-golden": 1, "imperial": 1, "mem": 1, "lili-press": 1,
-      "cat-abstract": 1, "cat-photo": 1
+      "cat-abstract": 1, "cat-photo": 1, "cat-cartoon": 1
     };
     var saved = "";
     try { saved = localStorage.getItem("cc_skin") || ""; } catch (e) {}
@@ -915,6 +915,92 @@
   [data-skin="cat-photo"] .hero-mascot:hover {
     border-color: #8B5839;
     box-shadow: 0 8px 22px rgba(46, 35, 24, 0.22), 0 0 0 3px rgba(139, 88, 57, 0.14);
+  }
+
+  /* ⑭ 线条双猫 · 值班猫 */
+  [data-skin="cat-cartoon"] {
+    color-scheme: light;
+    --radius: 16px;
+    --radius-sm: 11px;
+    --btn-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --card-border-width: 1.5px;
+    --bg: #FBF6ED;
+    --bg-pattern: radial-gradient(rgba(139, 90, 48, 0.15) 1.15px, transparent 1.15px);
+    --bg-pattern-size: 18px 18px;
+    --surface: #FFFDF9;
+    --surface-2: #F4EBDC;
+    --surface-hover: #ECE0CB;
+    --topbar-bg: rgba(255, 253, 249, 0.90);
+    --border: #D6C3A8;
+    --border-strong: #5E4A37;
+    --text: #362A20;
+    --text-muted: #6A5645;
+    --text-subtle: #947E6A;
+    --primary: #D1853E;
+    --primary-soft: rgba(209, 133, 62, 0.14);
+    --primary-ring: rgba(209, 133, 62, 0.30);
+    --on-primary: #FFFDF9;
+    --danger: #D16266;
+    --danger-soft: rgba(209, 98, 102, 0.13);
+    --warn: #D4942A;
+    --warn-soft: rgba(212, 148, 42, 0.15);
+    --success: #58916A;
+    --success-soft: rgba(88, 145, 106, 0.14);
+    --purple: #9A72A6;
+    --purple-soft: rgba(154, 114, 166, 0.14);
+    --info: #5D87AD;
+    --info-soft: rgba(93, 135, 173, 0.13);
+    --shadow-sm: 3px 3px 0 rgba(70, 52, 36, 0.12);
+    --shadow-md: 4px 5px 0 rgba(70, 52, 36, 0.17);
+    --shadow-lg: 6px 8px 0 rgba(70, 52, 36, 0.22);
+    --rec-sheen: linear-gradient(110deg, transparent 22%, rgba(235, 175, 106, 0.22) 50%, transparent 78%);
+    --stamp-bg: #FFF1DA;
+    --stamp-border: #D1853E;
+    --stamp-text: #8A4E1C;
+    --kbd-bg: #F3EAD9;
+    --new-flash: rgba(240, 180, 110, 0.20);
+    --backdrop: rgba(54, 42, 32, 0.36);
+    --table-head: #F4ECDC;
+    --table-stripe: rgba(70, 52, 36, 0.028);
+    --hero-base: #FBF6ED;
+    --hero-fallback: linear-gradient(125deg, #FBF6ED 0%, #F7ECDB 100%);
+  }
+  [data-skin="cat-cartoon"] .card,
+  [data-skin="cat-cartoon"] .hero-card,
+  [data-skin="cat-cartoon"] .report-card,
+  [data-skin="cat-cartoon"] .cmdr-card {
+    border: 1.5px solid #6A5540;
+  }
+  [data-skin="cat-cartoon"] .hero-card:not(.collapsed) { min-height: 162px; }
+  [data-skin="cat-cartoon"] .hero-art-img {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 14%, #000 32%, #000 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.45) 14%, #000 32%, #000 100%);
+  }
+  [data-skin="cat-cartoon"] .hero-scrim {
+    background: linear-gradient(
+      90deg,
+      var(--hero-base) 0%,
+      var(--hero-base) 44%,
+      color-mix(in srgb, var(--hero-base) 62%, transparent) 58%,
+      transparent 70%
+    );
+  }
+  [data-skin="cat-cartoon"] .hero-mascot {
+    width: 72px; height: 72px; border-radius: 18px;
+    border: 2px solid #4D3A2C;
+    box-shadow: 3px 4px 0 rgba(70, 52, 36, 0.18);
+    background: #FBF6ED;
+  }
+  [data-skin="cat-cartoon"] .hero-mascot:hover {
+    border-color: #D1853E;
+    box-shadow: 4px 5px 0 rgba(70, 52, 36, 0.26);
+  }
+  [data-skin="cat-cartoon"] .card:hover {
+    transform: translate(-1.5px, -2.5px) rotate(-0.3deg);
+    box-shadow: 5px 6px 0 rgba(70, 52, 36, 0.19);
+  }
+  [data-skin="cat-cartoon"] .btn:active:not(:disabled) {
+    transform: scale(0.93) translateY(1px);
   }
 
   /* ======================== Global Base ======================== */
@@ -3355,15 +3441,15 @@
         <button class="btn btn-sm notify-btn has-ripple mob-secondary" id="btn-desktop-notify" title="开启浏览器桌面通知（网页在后台时收到新回复或新待拍板自动提醒）"><svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span id="desktop-notify-label">桌面通知</span></button>
 
         <div class="skin-picker-wrap mob-secondary">
-          <button class="skin-trigger has-ripple" id="btn-skin-picker" aria-haspopup="true" aria-expanded="false" title="        切换 13 套主题皮肤与动效模式（快捷键 1–9 / 0 / - / = / [）">
+          <button class="skin-trigger has-ripple" id="btn-skin-picker" aria-haspopup="true" aria-expanded="false" title="        切换 14 套主题皮肤与动效模式（快捷键 1–9 / 0 / - / = / [ / ]）">
             <span class="skin-swatch-dot" id="skin-cur-dot"></span>
             <span id="skin-cur-name">暖纸书房</span>
             <span style="font-size:10px; opacity:0.7;">▾</span>
           </button>
           <div class="skin-popover" id="skin-popover" role="menu">
             <div class="skin-pop-title">
-              <span>主题画廊 · 13 套精选皮肤</span>
-              <span style="font-size:11px; font-weight:500; color:var(--text-subtle);">按 <kbd>1</kbd>–<kbd>9</kbd>/<kbd>0</kbd>/<kbd>-</kbd>/<kbd>=</kbd>/<kbd>[</kbd> 随时切换</span>
+              <span>主题画廊 · 14 套精选皮肤</span>
+              <span style="font-size:11px; font-weight:500; color:var(--text-subtle);">按 <kbd>1</kbd>–<kbd>9</kbd>/<kbd>0</kbd>/<kbd>-</kbd>/<kbd>=</kbd>/<kbd>[</kbd>/<kbd>]</kbd> 随时切换</span>
             </div>
             <div class="skin-gallery">
               <div class="skin-col">
@@ -3371,7 +3457,7 @@
                 <div class="skin-list" id="skin-list-classic"></div>
               </div>
               <div class="skin-col">
-                <div class="skin-group-label"><span>灵魂主题 (8)</span><span>专属插画 & 印章</span></div>
+                <div class="skin-group-label"><span>灵魂主题 (9)</span><span>专属插画 & 印章</span></div>
                 <div class="skin-list" id="skin-list-soul"></div>
               </div>
             </div>
@@ -4015,7 +4101,7 @@
 
 <div class="toast-wrap" id="toast-wrap"></div>
 
-<script src="assets/theme-copy.js?v=2"></script>
+<script src="assets/theme-copy.js?v=3"></script>
 <script>
 const SKINS = [
   {
@@ -4121,6 +4207,14 @@ const SKINS = [
     particles: ["#8B5839", "#C4895A", "#DCB98A", "#60472E", "#E8C9A0"],
     particleStyle: "cat-paw",
     banner: "assets/banner-cat-photo.png", mascot: "assets/mascot-cat-photo.png",
+  },
+  {
+    id: "cat-cartoon", group: "soul", key: "]",
+    name: "线条双猫 · 值班猫",
+    swatches: ["#FBF6ED", "#FFFDF9", "#D1853E"],
+    particles: ["#D1853E", "#C1C6CE", "#F4BEB6", "#6B7079", "#F0C88A"],
+    particleStyle: "cat-paw",
+    banner: "assets/banner-cat-cartoon.png", mascot: "assets/mascot-cat-cartoon.png",
   },
 ].map(skin => ({ ...skin, ...window.CC_THEME_COPY[skin.id] }));
 
@@ -4929,6 +5023,7 @@ function renderHero() {
     : sk.id === "lili-press" ? "Gemi狸"
     : sk.id === "cat-abstract" ? "水墨猫"
     : sk.id === "cat-photo" ? "橘猫"
+    : sk.id === "cat-cartoon" ? "双猫"
     : sk.name.split(" · ")[0];
   mascotWrap.title = isSoulMascot ? `点一点 ${mascotLabel} 聊聊～` : "点一点，听句主题寄语";
   mascotImg.onload = () => mascotWrap.classList.add("loaded");
@@ -5071,7 +5166,7 @@ function syncAmbientLoop() {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (ambientRaf) { cancelAnimationFrame(ambientRaf); clearTimeout(ambientRaf); ambientRaf = 0; }
-  const mode = (state.skin === "elysia" || state.skin === "maltese-white" || state.skin === "maltese-golden" || state.skin === "mem" || state.skin === "lili-press" || state.skin === "cat-abstract" || state.skin === "cat-photo") ? state.skin : "";
+  const mode = (state.skin === "elysia" || state.skin === "maltese-white" || state.skin === "maltese-golden" || state.skin === "mem" || state.skin === "lili-press" || state.skin === "cat-abstract" || state.skin === "cat-photo" || state.skin === "cat-cartoon") ? state.skin : "";
   if (state.motion === "minimal" || !mode) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     return;
@@ -5235,6 +5330,38 @@ function syncAmbientLoop() {
         } else {
           ctx.fillStyle = "#DCB98A";
           drawTinyHeart(ctx, p.r * 1.05);
+        }
+        ctx.restore();
+      } else if (mode === "cat-cartoon") {
+        // line-art cats: ginger paw prints, silver tabby fish & soft pink hearts near margins
+        p.x += p.vx + Math.sin(t * 0.9 + p.phase) * 0.22;
+        p.y += p.vy;
+        p.rot = Math.sin(t * 0.9 + p.phase) * 0.24;
+        if (p.y < -18) {
+          p.y = canvas.height + 14;
+          p.x = Math.random() < 0.5 ? Math.random() * canvas.width * 0.16 : canvas.width * (0.84 + Math.random() * 0.16);
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.kind === 0) {
+          ctx.fillStyle = "#D1853E";
+          drawTinyPaw(ctx, p.r * 0.68);
+        } else if (p.kind === 1) {
+          ctx.fillStyle = "#B7BCC6";
+          ctx.beginPath();
+          ctx.ellipse(-p.r * 0.2, 0, p.r * 1.05, p.r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(p.r * 0.65, 0);
+          ctx.lineTo(p.r * 1.45, -p.r * 0.52);
+          ctx.lineTo(p.r * 1.45, p.r * 0.52);
+          ctx.closePath(); ctx.fill();
+        } else {
+          const twinkle = 0.65 + 0.35 * Math.sin(t * 2.2 + p.phase);
+          ctx.globalAlpha = p.alpha * 1.2 * twinkle;
+          ctx.fillStyle = "#F4BEB6";
+          drawTinyHeart(ctx, p.r * 0.95);
         }
         ctx.restore();
       } else if (mode === "maltese-white") {
@@ -10649,6 +10776,8 @@ document.addEventListener("keydown", (e) => {
     if (SKINS[11]) applySkin(SKINS[11].id, true);
   } else if (e.key === "[") {
     if (SKINS[12]) applySkin(SKINS[12].id, true);
+  } else if (e.key === "]") {
+    if (SKINS[13]) applySkin(SKINS[13].id, true);
   }
 });
 
