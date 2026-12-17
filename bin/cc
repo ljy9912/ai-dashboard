@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+self=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0")
+root=$(cd "$(dirname "$self")/.." && pwd -P)
+exec python3 "$root/scripts/cc.py" "$@"

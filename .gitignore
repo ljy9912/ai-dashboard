@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime data, databases & secrets
+data/
+logs/
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+auth_token
+*.env
+*.bak*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local knowledge base / memos (runtime data)
+knowledge/
+
+# Local verification scratch
+.tmp/
+
+# Claude Code local state
+.claude/worktrees/
+.claude/settings.local.json
