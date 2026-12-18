@@ -22,7 +22,7 @@ case "$HARNESS" in
     *) HARNESS=agy ;;
 esac
 if [ "$HARNESS" = "opencode" ]; then
-    prompt="$prompt（OpenCode 环境：等待事件时用 shell 工具的 background=true 运行 cc watch，避免默认 120 秒超时。）"
+    prompt="${prompt}（OpenCode 环境：等待事件时用 shell 工具的 background=true 运行 cc watch，避免默认 120 秒超时。）"
     oc_bin="${CC_OPENCODE_BIN:-$(command -v opencode || true)}"
     if [ -z "$oc_bin" ] && [ -x "$HOME/.opencode/bin/opencode" ]; then
         oc_bin="$HOME/.opencode/bin/opencode"
