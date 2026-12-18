@@ -41,6 +41,14 @@ cc bus send --to dev-commander --kind dispatch --task APP-1 --summary "请核验
 
 4. 在新终端运行 `cc wakeup chief` 查看接班资料。L2 在自己的 tmux 会话中用 `cc watch --owner dev-commander --json` 阻塞等待消息；常驻 L2 已经在监听时，无需另起监听。打开 `tmux attach -t Aagy_dev` 可以看到接班过程，Ctrl-B 后按 D 离开。
 
+### 切换上层总管：AGY 或 OpenCode
+
+研发总管（上层 commander）默认由 AGY（Antigravity）运行。若想改用自己的 OpenCode + Gemini 中转，先在 `~/.config/opencode/opencode.json` 配好 provider：
+
+1. 打开看板「会话」页，右上角「上层总管」下拉框选 `OpenCode（Company Gemini）`；也可以直接在 `~/.gemini/config/command-center.env` 写 `CC_COMMANDER_HARNESS=opencode`（改回 `agy` 即恢复，默认 agy）。
+2. 切换只影响之后新建或重启的总管（正在跑的 `Acmd_*` / `Aagy_dev` 需在看板点「重启总管」或结束会话后重开）；写作会话仍走 AGY。
+3. 可选覆盖：`CC_OPENCODE_MODEL`（默认取 opencode.json 的 `model`，其次 `company/gemini-4-carbon`）、`CC_OPENCODE_BIN`（默认 `command -v opencode` 或 `~/.opencode/bin/opencode`）。OpenCode 总管的模型与用量从 `~/.local/share/opencode/opencode.db` 读取并显示在「模型与用量」面板。
+
 ### 哪些配置会改变
 
 工具和角色安装到 ~/.gemini/config 下的 skills、roles、bin。command-center.env 保存安装路径、Python 和端口。遇到同名且内容不同的文件会在 command-center-backups 下备份。若已有 AGENTS.md，安装器会另存 AGENTS.command-center.md，请把适合自己的角色表合并进去。

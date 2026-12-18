@@ -6477,7 +6477,7 @@ function renderPanorama(force = false) {
     <div class="resource-board-strip" style="margin-bottom:16px;">
       <div class="row-between" style="gap:8px; flex-wrap:wrap; margin-bottom:8px;">
         <div class="row-wrap" style="gap:8px;">
-          <strong style="font-size:14px;">🤖 AGY 总管 & Codex 模型与实时用量总览</strong>
+          <strong style="font-size:14px;">🤖 总管（AGY / OpenCode）&amp; Codex 模型与实时用量总览</strong>
           <span class="count-tag">${aiHosts.length} 台已采集</span>
         </div>
         <button type="button" class="btn btn-sm has-ripple" data-goto-fleet-models="1">⚙ 前往远端集群切换模型</button>
@@ -6496,7 +6496,7 @@ function renderPanorama(force = false) {
       <span style="font-size:12px; color:var(--text-subtle);">抓取自本地 tmux + SQLite（${fmtClock(state.overview?.live_codex_cached_at)}）</span>
     </div>
     ${cmdrs.length ? `<div class="cmdr-grid">${cards}</div>` : `<div class="calm-banner">当前 Namespace 下尚未注册指挥官。</div>`}
-    ${commandersLive.length ? `<div class="calm-banner">AGY 指挥会话 · ${commandersLive.map((x) => esc(x.session)).join(" · ")}</div>` : ""}
+    ${commandersLive.length ? `<div class="calm-banner">指挥会话 · ${commandersLive.map((x) => esc((x.kind === "opencode" ? "OpenCode:" : x.kind === "agy" ? "AGY:" : "") + x.session)).join(" · ")}</div>` : ""}
     <div class="section-head" style="margin-top:24px;">
       <div class="section-title">${icon("term")} 其他活跃终端 / 未绑定会话 <span class="count-tag">${unbound.length}</span></div>
     </div>
@@ -6518,12 +6518,13 @@ function renderPanorama(force = false) {
 const SESSION_GROUPS = [
   { key: "commander", title: "研发总管", sub: "每张任务卡一个专属总管（Acmd_任务ID），任务结束后自动关闭；派活和追问都走看板", empty: "没有运行中的研发总管。点「给总管派活」建一张任务卡，看板会为它启动专属总管。" },
   { key: "claude", title: "Claude Code", sub: "研发总管派出的工人，或你直接开的 Claude Code", empty: "暂无运行中的 Claude Code 会话。" },
+  { key: "opencode", title: "OpenCode", sub: "OpenCode 总管或被直属管会话", empty: "" },
   { key: "writer", title: "写作会话 · AGY", sub: "你直接和 AGY 协作，比如改文章", empty: "暂无写作会话。点右上角「＋ 写作会话」开一个。" },
   { key: "codex", title: "Codex", sub: "", empty: "" },
   { key: "other", title: "其它 tmux 会话", sub: "", empty: "" },
 ];
 const SESSION_STATE_LABEL = { Working: "工作中", Idle: "空闲", Waiting: "等待确认", Active: "运行中" };
-const SESSION_KIND_LABEL = { claude: "Claude Code", agy: "AGY", codex: "Codex" };
+const SESSION_KIND_LABEL = { claude: "Claude Code", agy: "AGY", opencode: "OpenCode", codex: "Codex" };
 
 function shortPath(p) {
   const home = state.sessionsData?.home || "";
@@ -6591,21 +6592,30 @@ function renderSessions(force = false) {
   const root = document.getElementById("view-sessions");
   if (!root) return;
   const data = state.sessionsData;
-  const sig = JSON.stringify(data ? [data.sessions, data.recent_claude] : null);
+  const sig = JSON.stringify(data ? [data.sessions, data.recent_claude, data.commander_harness?.current] : null);
   if (!force && sig === state.lastSessionsSig) return;
   state.lastSessionsSig = sig;
   const list = data?.sessions || [];
   const commander = list.find((x) => x.group === "commander");
+  const ch = data?.commander_harness || null;
+  const hCur = ch?.current || "agy";
+  const hOpts = (ch?.options || [{ id: "agy", label: "AGY（Antigravity）", available: true }]).map((o) =>
+    `<option value="${esc(o.id)}" ${o.id === hCur ? "selected" : ""} ${o.available ? "" : "disabled"}>${esc(o.label)}${o.detail ? ` · ${esc(o.detail)}` : ""}${o.available ? "" : "（未就绪）"}</option>`
+  ).join("");
   let html = `<div class="section-head" style="margin-top:4px;">
       <div class="section-title">会话工作台 <span class="count-tag">${list.length} 个运行中</span></div>
       <div class="row-wrap" style="gap:8px;">
+        <label class="row-wrap" style="gap:4px; font-size:12px; color:var(--text-subtle);" title="上层总管（commander）用 AGY 还是 OpenCode 运行；切换后新建或重启的总管生效，正在跑的总管等重启后切换">
+          <span>上层总管</span>
+          <select id="sess-harness-select" class="ai-select" style="font-size:12px; padding:3px 6px;" ${ch ? "" : "disabled"}>${hOpts}</select>
+        </label>
         <button class="btn btn-sm has-ripple" data-sess-new="writer">＋ 写作会话</button>
         <button class="btn btn-sm has-ripple" data-sess-new="claude">＋ Claude Code</button>
         <button class="btn btn-sm btn-primary has-ripple" id="btn-sess-commander">⚡ 研发总管${commander ? "" : "（启动）"}</button>
         <button class="btn btn-sm btn-ghost" id="btn-sess-refresh" title="刷新">↻</button>
       </div>
     </div>
-    <div class="calm-banner" style="margin-bottom:6px;"><span>点「打开」即在浏览器里接上原来的 tmux 会话；关掉终端窗口不会结束会话，本机终端里用 <code>tmux attach -t 会话名</code> 也能接着用。</span></div>`;
+    <div class="calm-banner" style="margin-bottom:6px;"><span>点「打开」即在浏览器里接上原来的 tmux 会话；关掉终端窗口不会结束会话，本机终端里用 <code>tmux attach -t 会话名</code> 也能接着用。上层总管 harness：<strong>${esc(hCur === "opencode" ? "OpenCode（Company Gemini）" : "AGY（Antigravity）")}</strong>，可在右上角切换。</span></div>`;
   if (!data) {
     html += `<div class="sess-empty">正在读取本机会话…</div>`;
   } else {
@@ -6633,6 +6643,21 @@ function renderSessions(force = false) {
   root.querySelectorAll("[data-sess-resume]").forEach((b) => b.addEventListener("click", () => resumeClaudeConversation(b.dataset.sessResume, b.dataset.sessCwd, b)));
   document.getElementById("btn-sess-refresh")?.addEventListener("click", () => fetchSessions(true));
   document.getElementById("btn-sess-commander")?.addEventListener("click", () => openDevCommander());
+  const harnessSel = document.getElementById("sess-harness-select");
+  if (harnessSel) harnessSel.addEventListener("change", async () => {
+    const next = harnessSel.value;
+    harnessSel.disabled = true;
+    try {
+      await postJson("api/commander-harness", { harness: next });
+      toast(`上层总管已切换为 ${next === "opencode" ? "OpenCode" : "AGY"}（新建或重启的总管生效）`, "✓");
+      state.lastSessionsSig = "";
+      await fetchSessions(true);
+    } catch (err) {
+      toast(`切换失败: ${err.message}`, "!");
+      state.lastSessionsSig = "";
+      await fetchSessions(true);
+    }
+  });
 }
 
 function openSessionTerminal(name) {
@@ -7611,6 +7636,8 @@ function renderHostAiSummaryCard(h) {
   const cdx = ai.codex || {};
   const rl = cdx.rate_limits || {};
   const pri = rl.primary || null;
+  const hostHarness = ai.commander_harness || h.diag?.commander_harness || "agy";
+  const hostHarnessLabel = hostHarness === "opencode" ? "OpenCode" : "AGY";
   const agy7 = agy.usage?.days_7 || {};
   const agyTd = agy.usage?.today || {};
   const cdx7 = cdx.usage?.days_7 || {};
@@ -7623,13 +7650,13 @@ function renderHostAiSummaryCard(h) {
       <strong style="font-family:var(--mono); font-size:13px;">${esc(h.name)}</strong>
       <div class="row-wrap" style="gap:4px;">
         ${execModeBadgeHtml(hostMode, true)}
-        <span style="font-size:11px; color:var(--text-subtle);">${isAgyOnly ? (hostMode === "agy_claude" ? "Claude Code 执行" : "单 AGY") : (rl.plan_type ? `Codex ${esc(rl.plan_type)}` : "在线")}</span>
+        <span style="font-size:11px; color:var(--text-subtle);">${isAgyOnly ? (hostMode === "agy_claude" ? "Claude Code 执行" : "单总管") : (rl.plan_type ? `Codex ${esc(rl.plan_type)}` : "在线")}</span>
       </div>
     </div>
     <div style="font-family:var(--mono); font-size:11.5px; color:var(--text-muted); line-height:1.5;">
-      <div>AGY 总管: <strong>${esc(agy.current_model || "默认")}</strong> · 今日 ${fmtTokens(agyTd.total_tokens)} / 7天 ${fmtTokens(agy7.total_tokens)}</div>
+      <div>${esc(hostHarnessLabel)} 总管: <strong>${esc(agy.current_model || "默认")}</strong> · 今日 ${fmtTokens(agyTd.total_tokens)} / 7天 ${fmtTokens(agy7.total_tokens)}</div>
       ${isAgyOnly
-        ? `<div style="color:var(--text-subtle);">${hostMode === "agy_claude" ? "执行方式: AGY 总管派 Claude Code 会话执行研发任务" : "执行方式: 单 AGY 直接独立处理（不启用 Codex）"}</div>`
+        ? `<div style="color:var(--text-subtle);">${hostMode === "agy_claude" ? `执行方式: ${esc(hostHarnessLabel)} 总管派 Claude Code 会话执行研发任务` : "执行方式: 总管直接独立处理（不启用 Codex）"}</div>`
         : `<div>Codex: <strong>${esc(cdx.current_model || "未配置")}</strong> (${esc(cdx.current_effort || "-")}) · 今日 ${fmtTokens(cdxTd.total_tokens)} / 7天 ${fmtTokens(cdx7.total_tokens)}</div>`}
     </div>
     ${(!isAgyOnly && pri) ? `<div>
@@ -7647,14 +7674,16 @@ function renderHostAiPanel(h) {
   if (!ai) {
     return `<div class="ai-panel">
       <div class="row-between">
-        <strong style="font-size:12px;">🤖 AGY 总管 & Codex 模型与用量</strong>
+        <strong style="font-size:12px;">🤖 总管 &amp; Codex 模型与用量</strong>
         <button type="button" class="preset-chip" data-refresh-ai="${esc(h.id)}">↻ 采集模型与用量</button>
       </div>
-      <div style="font-size:11.5px; color:var(--text-subtle);">正在采集该节点 AGY 与 Codex 模型目录和用量数据…</div>
+      <div style="font-size:11.5px; color:var(--text-subtle);">正在采集该节点总管与 Codex 模型目录和用量数据…</div>
     </div>`;
   }
   const agy = ai.agy || {};
   const cdx = ai.codex || {};
+  const panelHarness = ai.commander_harness || h.diag?.commander_harness || "agy";
+  const panelHarnessLabel = panelHarness === "opencode" ? "OpenCode" : "AGY";
   const agyModels = agy.models || [];
   const cdxModels = cdx.models || [];
 
@@ -7705,7 +7734,7 @@ function renderHostAiPanel(h) {
   const isAgyOnly = hostMode !== "agy_codex"; // no Codex on this host
   return `<div class="ai-panel" data-ai-host-panel="${esc(h.id)}">
     <div class="row-between" style="gap:6px; flex-wrap:wrap;">
-      <strong style="font-size:12px;">🤖 模型选择与实时用量（${hostMode === "agy_claude" ? "AGY 总管 · Claude Code" : isAgyOnly ? "单 AGY 模式" : "AGY 总管 · Codex"}）</strong>
+      <strong style="font-size:12px;">🤖 模型选择与实时用量（${hostMode === "agy_claude" ? `${esc(panelHarnessLabel)} 总管 · Claude Code` : isAgyOnly ? `单总管模式 · ${esc(panelHarnessLabel)}` : `${esc(panelHarnessLabel)} 总管 · Codex`}）</strong>
       <div class="row-wrap" style="gap:5px;">
         <button type="button" class="preset-chip" data-refresh-ai="${esc(h.id)}">↻ 刷新用量</button>
         <button type="button" class="btn btn-sm btn-primary has-ripple" style="padding:2px 9px; font-size:11.5px;" data-save-ai="${esc(h.id)}">保存模型</button>
@@ -7713,7 +7742,7 @@ function renderHostAiPanel(h) {
     </div>
 
     <div class="ai-model-row">
-      <span style="font-size:11.5px; color:var(--text-subtle); min-width:58px;">AGY 总管</span>
+      <span style="font-size:11.5px; color:var(--text-subtle); min-width:58px;">${esc(panelHarnessLabel)} 总管</span>
       <select class="ai-select" style="flex:1;" data-sel-agy-model="${esc(h.id)}" ${agy.installed ? "" : "disabled"}>${agyOpts}</select>
     </div>
     ${isAgyOnly ? "" : `<div class="ai-model-row has-effort">
@@ -7725,7 +7754,7 @@ function renderHostAiPanel(h) {
     <div class="ai-usage-grid" style="${isAgyOnly ? "grid-template-columns:minmax(0,1fr);" : ""}">
       <div class="ai-usage-box">
         <div class="row-between">
-          <strong>AGY 总管用量</strong>
+          <strong>${esc(panelHarnessLabel)} 总管用量</strong>
           <span style="font-family:var(--mono); font-size:10.5px; color:var(--text-subtle);">${agy.installed ? "已安装" : "未安装"}</span>
         </div>
         <div style="font-family:var(--mono);">今日 <strong>${fmtTokens(agyTd.total_tokens)}</strong> <span style="color:var(--text-subtle);">(${agyTd.turns || 0}轮 · 出 ${fmtTokens(agyTd.output_tokens)})</span></div>
@@ -7752,7 +7781,7 @@ async function refreshHostAiUI(hostId) {
     const res = await fetch(`api/hosts/${encodeURIComponent(hostId)}/ai?refresh=1`);
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    toast(`已刷新 ${hostId} 的 AGY / Codex 模型与用量`, "✓");
+    toast(`已刷新 ${hostId} 的总管 / Codex 模型与用量`, "✓");
     state.lastFleetSig = "";
     state.lastPanoramaSig = "";
     await fetchOverview(false);
@@ -7766,8 +7795,10 @@ async function saveHostAiModelsUI(hostId) {
   const agySel = document.querySelector(`[data-sel-agy-model="${CSS.escape(hostId)}"]`);
   const cdxSel = document.querySelector(`[data-sel-codex-model="${CSS.escape(hostId)}"]`);
   const effSel = document.querySelector(`[data-sel-codex-effort="${CSS.escape(hostId)}"]`);
+  const hostInfo = ((state.fleet || state.overview?.fleet)?.hosts || []).find((x) => x.id === hostId);
+  const panelHarness = hostInfo?.ai?.commander_harness || hostInfo?.diag?.commander_harness || "agy";
   const payload = { actor: "web-user" };
-  if (agySel && !agySel.disabled) payload.agy_model = agySel.value;
+  if (agySel && !agySel.disabled) payload[panelHarness === "opencode" ? "opencode_model" : "agy_model"] = agySel.value;
   if (cdxSel && !cdxSel.disabled && cdxSel.value) payload.codex_model = cdxSel.value;
   if (effSel && !effSel.disabled && effSel.value) payload.codex_effort = effSel.value;
   try {
@@ -7988,15 +8019,18 @@ function renderFleet(force = false) {
 
     const dg = h.diag;
     const diagHtml = (isOnline && dg) ? (() => {
-      const agyPill = !dg.agy_installed
-        ? `<span class="badge b-pending" style="font-size:10.5px;">AGY: ✗ 未安装</span>`
-        : (!dg.agy_logged_in
-          ? `<span class="badge b-pending" style="font-size:10.5px;">AGY: ✗ 未登录</span>`
-          : (dg.commander_state === "running"
-            ? `<span class="badge b-done" style="font-size:10.5px;">AGY 总管: ✓ 运行中 (${esc(dg.commander_session)})</span>`
+      const harness = dg.commander_harness || "agy";
+      const hLabel = harness === "opencode" ? "OpenCode" : "AGY";
+      const harnessReady = harness === "opencode"
+        ? Boolean(dg.opencode_installed && dg.opencode_configured)
+        : Boolean(dg.agy_installed && dg.agy_logged_in);
+      const agyPill = !harnessReady
+        ? `<span class="badge b-pending" style="font-size:10.5px;">${esc(hLabel)}: ✗ 未就绪</span>`
+        : (dg.commander_state === "running"
+            ? `<span class="badge b-done" style="font-size:10.5px;">${esc(hLabel)} 总管: ✓ 运行中 (${esc(dg.commander_session)})</span>`
             : (dg.commander_state === "stopped"
-              ? `<span class="badge b-archived" style="font-size:10.5px;">AGY 总管: ✓ 已登录 · 待命自动拉起</span>`
-              : `<span class="badge b-blocked" style="font-size:10.5px;">AGY 总管: ⚠ ${esc(dg.commander_state)}</span>`)));
+              ? `<span class="badge b-archived" style="font-size:10.5px;">${esc(hLabel)} 总管: ✓ 就绪 · 待命自动拉起</span>`
+              : `<span class="badge b-blocked" style="font-size:10.5px;">${esc(hLabel)} 总管: ⚠ ${esc(dg.commander_state)}</span>`));
       const cdxPill = h.exec_mode === "agy_claude"
         ? (h.metrics?.tools?.claude
           ? `<span class="badge b-archived" style="font-size:10.5px;">Claude Code: ✓ 已安装</span>`
@@ -8018,7 +8052,7 @@ function renderFleet(force = false) {
       return `<div style="display:flex; flex-direction:column; gap:6px;">
         <div class="row-between" style="gap:6px; flex-wrap:wrap;">
           <div class="row-wrap" style="gap:5px;">${agyPill}${cdxPill}</div>
-          ${dg.launcher_exists && dg.agy_installed ? `<button type="button" class="preset-chip" data-diag-restart-cmdr="${esc(h.id)}" title="强制重启或自愈本机 AGY 总管 tmux 会话">↻ 重启总管</button>` : ""}
+          ${dg.launcher_exists && harnessReady ? `<button type="button" class="preset-chip" data-diag-restart-cmdr="${esc(h.id)}" title="强制重启或自愈本机总管 tmux 会话">↻ 重启总管</button>` : ""}
         </div>
         ${issueStrips}
       </div>`;
@@ -8049,7 +8083,9 @@ function renderFleet(force = false) {
           </div>`).join("") : `<div style="font-size:12px; color:var(--text-subtle);">当前无活跃 tmux 会话</div>`}
       </div>` : "";
 
-    const hasAgy = Boolean(h.metrics?.tools?.agy);
+    const hostHarness = h.diag?.commander_harness || "agy";
+    const harnessLabel = hostHarness === "opencode" ? "OpenCode" : "AGY";
+    const hasAgy = hostHarness === "opencode" ? Boolean(h.metrics?.tools?.opencode) : Boolean(h.metrics?.tools?.agy);
     const cmdrSession = commanderSessionFor(h.id);
     const sg = h.self_git;
     const selfGitHtml = (h.is_local && sg) ? `
@@ -8119,7 +8155,7 @@ function renderFleet(force = false) {
         <div class="row-wrap" style="gap:5px;">
           <button type="button" class="btn btn-sm has-ripple" data-probe-host="${esc(h.id)}" title="立即探测此节点">↻</button>
           <button type="button" class="btn btn-sm has-ripple" data-edit-host="${esc(h.id)}" title="编辑节点与集群配置">⚙</button>
-          ${isOnline && hasAgy ? `<button type="button" class="btn btn-sm has-ripple" data-open-commander="${esc(h.id)}" data-cmdr-sess="${esc(cmdrSession)}" title="启动或接入本机 AGY 总管终端">⚡ AGY 总管</button>` : ""}
+          ${isOnline && hasAgy ? `<button type="button" class="btn btn-sm has-ripple" data-open-commander="${esc(h.id)}" data-cmdr-sess="${esc(cmdrSession)}" title="启动或接入本机 ${esc(harnessLabel)} 总管终端">⚡ ${esc(harnessLabel)} 总管</button>` : ""}
           <button type="button" class="btn btn-sm btn-primary has-ripple" data-exec-host="${esc(h.id)}">⌨ 实时终端</button>
         </div>
       </div>
@@ -8522,7 +8558,11 @@ async function openCommanderTerminal(host, sessName = "") {
   const hosts = (state.fleet || state.overview?.fleet)?.hosts || [];
   const hInfo = hosts.find((x) => x.id === h);
   const dg = hInfo?.diag;
-  if (dg?.launcher_exists && dg?.agy_installed && dg?.agy_logged_in && ["stopped", "stuck_login_stale", "stuck_trust", "shell_exited"].includes(dg.commander_state || "")) {
+  const harness = dg?.commander_harness || "agy";
+  const harnessReady = harness === "opencode"
+    ? Boolean(dg?.opencode_installed && dg?.opencode_configured)
+    : Boolean(dg?.agy_installed && dg?.agy_logged_in);
+  if (dg?.launcher_exists && harnessReady && ["stopped", "stuck_login_stale", "stuck_trust", "shell_exited"].includes(dg.commander_state || "")) {
     try {
       await postJson(`api/hosts/${encodeURIComponent(h)}/commander/start`, { actor: "web-term" });
     } catch {}

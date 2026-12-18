@@ -184,6 +184,8 @@ def inspect_tmux():
             info["kind"] = "codex"
         elif cmd == "claude" or name.lower().startswith("claude"):
             info["kind"] = "claude"
+        elif cmd in ("opencode", "opencode2") or name.lower().startswith("opencode"):
+            info["kind"] = "opencode"
         elif cmd == "agy" or "agy" in name.lower():
             info["kind"] = "agy"
         elif "dsh" in name.lower():
@@ -201,6 +203,10 @@ def inspect_tmux():
             m_m2 = re.search(r"(GPT-[0-9A-Za-z.\-]+(?:\s+(?:Terra|Sol|Astra))?(?:\s+(?:low|medium|high|xhigh|max))?)", joined)
             if m_m2:
                 info["tui_model"] = m_m2.group(1).strip()
+        if info["kind"] == "opencode":
+            m_oc = re.search(r"·\s*([^·\n]+?)\s+Company Gemini", joined)
+            if m_oc:
+                info["tui_model"] = m_oc.group(1).strip()
 
         footer_joined = "\n".join(lines[-45:])
         if info["kind"] == "claude":
@@ -227,7 +233,7 @@ def inspect_tmux():
             when = when.strip()
             info["state"] = f"Idle (last {dur.strip()}" + (f" @ {when})" if when else ")")
         else:
-            info["state"] = "Idle" if info["kind"] in ("codex", "claude") else "Active"
+            info["state"] = "Idle" if info["kind"] in ("codex", "claude", "opencode") else "Active"
 
         info["goal_flag"] = "Goal active" in joined or "Goal ac" in joined
 

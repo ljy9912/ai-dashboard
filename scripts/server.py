@@ -52,6 +52,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import cc as cc_cli  # noqa: E402
+import commander_harness  # noqa: E402
 import commanders  # noqa: E402
 import db  # noqa: E402
 import knowledge  # noqa: E402
@@ -550,7 +551,13 @@ def _auto_heal_pending_commanders(snap: dict[str, Any], heal_cooldown_ts: dict[s
         if hid not in pending_hosts or not h.get("ok") or h.get("is_local") or db.is_local_host_id(hid):
             continue  # Local task commanders are tended by commanders.tend().
         dg = h.get("diag") or {}
-        if not (dg.get("launcher_exists") and dg.get("agy_installed") and dg.get("agy_logged_in")):
+        harness = dg.get("commander_harness") or "agy"
+        harness_ok = (
+            (dg.get("opencode_installed") and dg.get("opencode_configured"))
+            if harness == "opencode"
+            else (dg.get("agy_installed") and dg.get("agy_logged_in"))
+        )
+        if not (dg.get("launcher_exists") and harness_ok):
             continue
         cstate = dg.get("commander_state") or ""
         if cstate not in ("stopped", "stuck_login_stale", "stuck_trust", "shell_exited"):
@@ -948,6 +955,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                     "cached_at": cached_at,
                     "recent_claude": sessions.recent_claude_conversations(running_names=claude_names),
                     "home": str(Path.home()),
+                    "commander_harness": commander_harness.status(),
                 })
                 return
 
@@ -1838,6 +1846,7 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
                         ai_data = ssh_fleet.update_host_ai_models(
                             hparts[0],
                             agy_model=body.get("agy_model") if "agy_model" in body else None,
+                            opencode_model=body.get("opencode_model") if "opencode_model" in body else None,
                             codex_model=body.get("codex_model") if "codex_model" in body else None,
                             codex_effort=body.get("codex_effort") if "codex_effort" in body else None,
                             actor=str(body.get("actor") or "web-user"),
@@ -1898,6 +1907,16 @@ class CommandCenterHandler(BaseHTTPRequestHandler):
             if path == "/api/self/restart":
                 ssh_fleet.schedule_self_restart(delay_sec=0.8)
                 self._send_json({"ok": True, "restarting": True, "message": "服务将在 1 秒内平滑重启"})
+                return
+
+            if path == "/api/commander-harness":
+                try:
+                    new_harness = commander_harness.set_harness(str(body.get("harness") or ""))
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                SSE_BROKER.publish("refresh", {"reason": "commander_harness", "harness": new_harness})
+                self._send_json({"ok": True, "harness": new_harness, **commander_harness.status()})
                 return
 
             if path == "/api/sessions":

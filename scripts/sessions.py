@@ -191,10 +191,12 @@ def describe(items: list[dict[str, Any]], bindings: dict[str, tuple[str, str]], 
         if ":" in name:
             continue  # Remote fleet overlay entries are shown on the fleet page.
         kind = item.get("kind", "other")
-        if kind == "agy":
-            # Commander sessions follow the launcher naming (Aagy_*, chief); other AGY sessions are the user's own.
-            group = "commander" if name.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or name == "chief" else "writer"
-        elif kind in ("claude", "codex"):
+        if name.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or name == "chief":
+            # Commander sessions follow the launcher naming regardless of their harness.
+            group = "commander"
+        elif kind == "agy":
+            group = "writer"
+        elif kind in ("claude", "codex", "opencode"):
             group = kind
         else:
             group = "other"
@@ -212,6 +214,6 @@ def describe(items: list[dict[str, Any]], bindings: dict[str, tuple[str, str]], 
             "task_id": task,
             "task_title": tasks.get(task, ""),
         })
-    order = {"commander": 0, "claude": 1, "writer": 2, "codex": 3, "other": 4}
+    order = {"commander": 0, "claude": 1, "opencode": 2, "writer": 3, "codex": 4, "other": 5}
     out.sort(key=lambda x: (order.get(x["group"], 9), x["session"]))
     return out

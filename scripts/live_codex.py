@@ -59,6 +59,23 @@ def _norm_ts_sec(ts: Any) -> int:
 CLAUDE_STATE_DIR = Path(__file__).resolve().parents[1] / "data" / "claude_state"
 
 
+def session_kind(raw: dict[str, Any], sname: str) -> str:
+    """Classify a tmux pane: agy / opencode / claude / codex / other."""
+    raw_kind = str(raw.get("kind") or "other")
+    cmd = str(raw.get("cmd") or "").strip().lower()
+    low = (sname or "").lower()
+    if raw_kind == "opencode" or cmd in ("opencode", "opencode2") or low.startswith("opencode"):
+        return "opencode"
+    if raw_kind == "agy" or cmd == "agy" or low.startswith(("aagy_", "bagy_", "cagy_")):
+        return "agy"
+    return raw_kind
+
+
+def is_commander_session(sname: str) -> bool:
+    s = sname or ""
+    return s.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or s == "chief"
+
+
 def claude_hook_state(session: str) -> str:
     """working / idle as last recorded by claude_hook_notify.py, or "" when unknown."""
     try:
@@ -82,8 +99,8 @@ def collect_live_codex() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for raw in tmux_list:
         sname = raw.get("session", "")
-        native_agy = sname.startswith(("Aagy_", "Bagy_", "Cagy_")) or sname == "chief" or raw.get("kind") == "agy"
-        kind = "agy" if native_agy else raw.get("kind", "other")
+        kind = session_kind(raw, sname)
+        native_agy = is_commander_session(sname) or raw.get("kind") == "agy"
         state_detail = raw.get("state", "Idle")
         is_working = state_detail.startswith("Working")
         if kind == "claude" and not is_working and not state_detail.startswith("Waiting"):
@@ -96,7 +113,7 @@ def collect_live_codex() -> list[dict[str, Any]]:
         elif kind == "claude" and state_detail.startswith("Waiting"):
             state_short = "Waiting"
         else:
-            state_short = "Idle" if kind in ("codex", "claude") else "Active"
+            state_short = "Idle" if kind in ("codex", "claude", "opencode") else "Active"
 
         if kind != "codex":
             items.append(
@@ -106,9 +123,10 @@ def collect_live_codex() -> list[dict[str, Any]]:
                     "native_commander": native_agy,
                     "sid": "",
                     "state": state_short,
-                    "state_detail": "AGY 指挥会话" if native_agy else state_detail,
-                    "is_working": is_working if kind == "claude" else False,
-                    "model": raw.get("cmd", "-"),
+                    "state_detail": (("OpenCode 指挥会话" if kind == "opencode" else "AGY 指挥会话")
+                                     if native_agy else state_detail),
+                    "is_working": is_working if kind in ("claude", "opencode") else False,
+                    "model": raw.get("tui_model") or raw.get("cmd", "-"),
                     "context_pct": None,
                     "warn_ctx": False,
                     "in_progress": 0,

@@ -128,10 +128,10 @@ try:
 except Exception:
     pass
 
-extra_path = os.path.expanduser("~/.local/bin") + ":" + os.path.expanduser("~/.npm-global/bin") + ":/usr/local/bin:/usr/bin:/bin"
+extra_path = os.path.expanduser("~/.local/bin") + ":" + os.path.expanduser("~/.opencode/bin") + ":" + os.path.expanduser("~/.npm-global/bin") + ":/usr/local/bin:/usr/bin:/bin"
 probe_env = {**os.environ, "PATH": extra_path + ":" + os.environ.get("PATH", ""), "LC_ALL": "C"}
 
-for t in ("tmux", "nvidia-smi", "codex", "claude", "agy"):
+for t in ("tmux", "nvidia-smi", "codex", "claude", "agy", "opencode"):
     out["tools"][t] = bool(shutil.which(t, path=probe_env["PATH"]))
 
 if out["tools"].get("nvidia-smi"):
@@ -255,7 +255,9 @@ if out["tools"].get("tmux"):
             kind = "other"
             if cmd == "codex" or "codex" in low_name:
                 kind = "codex"
-            elif cmd == "agy" or "agy" in low_name or sname.startswith(("Aagy_", "Bagy_", "Cagy_")) or sname == "chief":
+            elif cmd in ("opencode", "opencode2") or low_name.startswith("opencode"):
+                kind = "opencode"
+            elif cmd == "agy" or "agy" in low_name or sname.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or sname == "chief":
                 kind = "agy"
             state = "Active"
             is_working = False
@@ -269,6 +271,15 @@ if out["tools"].get("tmux"):
                 model = m_mod.group(1).strip()
             if kind == "codex":
                 if re.search(r"•\s*(?:Working|Compacting context|Thinking|Running)\s*\(", joined) or "esc to interrupt" in joined.lower():
+                    state = "Working"
+                    is_working = True
+                else:
+                    state = "Idle"
+            elif kind == "opencode":
+                m_oc = re.search(r"·\s*([^·\n]+?)\s+Company Gemini", joined)
+                if m_oc:
+                    model = m_oc.group(1).strip()
+                if "esc to interrupt" in joined.lower():
                     state = "Working"
                     is_working = True
                 else:
@@ -327,6 +338,19 @@ codex_installed = bool(out["tools"].get("codex"))
 codex_auth_p = os.path.join(home_dir, ".codex/auth.json")
 codex_logged_in = (os.path.isfile(codex_auth_p) and os.path.getsize(codex_auth_p) > 10) or bool(os.environ.get("OPENAI_API_KEY"))
 
+commander_harness = (cc_env_map.get("CC_COMMANDER_HARNESS") or "agy").strip().lower()
+if commander_harness not in ("agy", "opencode"):
+    commander_harness = "agy"
+opencode_installed = bool(out["tools"].get("opencode"))
+opencode_cfg_p = os.path.join(home_dir, ".config/opencode/opencode.json")
+opencode_configured = False
+if os.path.isfile(opencode_cfg_p):
+    try:
+        _oc_cfg = json.load(open(opencode_cfg_p, encoding="utf-8"))
+        opencode_configured = bool(_oc_cfg.get("providers") or _oc_cfg.get("provider"))
+    except Exception:
+        opencode_configured = False
+
 launcher_p = os.path.join(home_dir, ".gemini/config/bin/launch_commander.sh")
 launcher_exists = os.path.isfile(launcher_p) and os.access(launcher_p, os.X_OK)
 hid = str(probe_cfg.get("id") or "")
@@ -346,9 +370,9 @@ if launcher_exists:
     else:
         pj = matched_sess.get("_pane_joined") or ""
         scmd = (matched_sess.get("cmd") or "").lower()
-        if "not signed in" in pj.lower() or "select login method" in pj.lower():
+        if commander_harness == "agy" and ("not signed in" in pj.lower() or "select login method" in pj.lower()):
             cmdr_state = "stuck_login_stale" if agy_logged_in else "stuck_login"
-        elif "do you trust the contents of this project" in pj.lower():
+        elif commander_harness == "agy" and "do you trust the contents of this project" in pj.lower():
             cmdr_state = "stuck_trust"
         elif scmd in ("bash", "zsh", "sh", "fish"):
             cmdr_state = "shell_exited"
@@ -361,7 +385,32 @@ for s in out["tmux_sessions"]:
 
 issues = []
 if launcher_exists:
-    if not agy_installed:
+    if commander_harness == "opencode":
+        if not opencode_installed:
+            issues.append({
+                "code": "opencode_not_installed",
+                "severity": "error",
+                "agent": "OpenCode",
+                "message": "OpenCode 总管 CLI 未安装（找不到 opencode 命令），无法接单执行任务。",
+                "action": "open_term",
+            })
+        elif not opencode_configured:
+            issues.append({
+                "code": "opencode_not_configured",
+                "severity": "error",
+                "agent": "OpenCode",
+                "message": "OpenCode 尚未配置 provider（~/.config/opencode/opencode.json），无法使用 Company Gemini 模型。",
+                "action": "open_term",
+            })
+        elif cmdr_state == "shell_exited":
+            issues.append({
+                "code": "cmdr_shell_exited",
+                "severity": "warn",
+                "agent": "OpenCode",
+                "message": f"总管会话 ({cmdr_session}) 内的 OpenCode 进程已退出回落到 Shell，点「重启总管」即可拉起。",
+                "action": "restart_cmdr",
+            })
+    elif not agy_installed:
         issues.append({
             "code": "agy_not_installed",
             "severity": "error",
@@ -439,14 +488,22 @@ elif exec_mode_cfg == "agy_claude" and launcher_exists and not out["tools"].get(
 
 out["diag"] = {
     "exec_mode": exec_mode_cfg,
+    "commander_harness": commander_harness,
     "agy_installed": agy_installed,
     "agy_logged_in": agy_logged_in,
+    "opencode_installed": opencode_installed,
+    "opencode_configured": opencode_configured,
     "codex_installed": codex_installed,
     "codex_logged_in": codex_logged_in,
     "launcher_exists": launcher_exists,
     "commander_session": cmdr_session,
     "commander_state": cmdr_state,
-    "ready": bool(launcher_exists and agy_installed and agy_logged_in and cmdr_state in ("running", "stopped")),
+    "ready": bool(
+        launcher_exists
+        and ((agy_installed and agy_logged_in) if commander_harness == "agy"
+             else (opencode_installed and opencode_configured))
+        and cmdr_state in ("running", "stopped")
+    ),
     "issues": issues,
 }
 
@@ -1341,7 +1398,7 @@ import datetime, glob, json, os, re, shutil, sqlite3, subprocess, sys, time
 
 fetch_agy_models = (len(sys.argv) > 1 and sys.argv[1] == "1")
 home = os.path.expanduser("~")
-extra_path = os.path.join(home, ".local/bin") + ":" + os.path.join(home, ".npm-global/bin") + ":/usr/local/bin:/usr/bin:/bin"
+extra_path = os.path.join(home, ".local/bin") + ":" + os.path.join(home, ".opencode/bin") + ":" + os.path.join(home, ".npm-global/bin") + ":/usr/local/bin:/usr/bin:/bin"
 env = {**os.environ, "PATH": extra_path + ":" + os.environ.get("PATH", ""), "LC_ALL": "C"}
 
 now_ts = time.time()
@@ -1375,6 +1432,10 @@ def load_cc_env():
     return out
 
 cc_env = load_cc_env()
+
+commander_harness = (cc_env.get("CC_COMMANDER_HARNESS") or "agy").strip().lower()
+if commander_harness not in ("agy", "opencode"):
+    commander_harness = "agy"
 
 # ---------------- 1. AGY Model Config & Usage ----------------
 agy_bin = shutil.which("agy", path=env["PATH"])
@@ -1455,6 +1516,78 @@ for tpath in glob.glob(brain_glob):
         continue
 
 agy_current_model = cc_env.get("CC_AGY_MODEL") or agy_settings.get("model") or agy_latest_model or ""
+
+if commander_harness == "opencode":
+    # Upper-layer commander runs on OpenCode + Company Gemini: report its model/usage instead of AGY's.
+    oc_model = cc_env.get("CC_OPENCODE_MODEL", "")
+    oc_cfg_p = os.path.join(home, ".config/opencode/opencode.json")
+    agy_models_list = []
+    if os.path.isfile(oc_cfg_p):
+        try:
+            oc_cfg = json.load(open(oc_cfg_p, encoding="utf-8"))
+            if not oc_model:
+                m0 = oc_cfg.get("model")
+                if isinstance(m0, str):
+                    oc_model = m0
+                elif isinstance(m0, dict) and m0.get("providerID") and m0.get("model"):
+                    oc_model = f"{m0['providerID']}/{m0['model']}"
+            for prov_id, prov in (oc_cfg.get("providers") or {}).items():
+                for mid, md in (prov.get("models") or {}).items():
+                    agy_models_list.append({"id": f"{prov_id}/{mid}", "name": (md or {}).get("name") or mid})
+        except Exception:
+            pass
+    agy_today = {"turns": 0, "input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    agy_7d = {"turns": 0, "input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    agy_by_model = {}
+    agy_latest_model = oc_model or ""
+    agy_latest_ts = 0.0
+    oc_db = os.path.join(home, ".local/share/opencode/opencode.db")
+    if os.path.isfile(oc_db):
+        try:
+            con = sqlite3.connect(f"file:{oc_db}?mode=ro", uri=True, timeout=0.5)
+            for mid, t_upd, tin, tout, tcr in con.execute(
+                "SELECT model, time_updated, tokens_input, tokens_output, tokens_cache_read FROM session_v2"
+            ):
+                try:
+                    ts = float(t_upd) / 1000.0
+                except Exception:
+                    continue
+                if ts < week_start:
+                    continue
+                in_t = int(tin or 0)
+                cr_t = int(tcr or 0)
+                out_t = int(tout or 0)
+                tot_t = in_t + cr_t + out_t
+                if tot_t <= 0:
+                    continue
+                mname = oc_model or "unknown"
+                try:
+                    mj = json.loads(mid) if mid else None
+                    if isinstance(mj, dict) and mj.get("providerID") and mj.get("id"):
+                        mname = f"{mj['providerID']}/{mj['id']}"
+                except Exception:
+                    pass
+                if ts >= agy_latest_ts:
+                    agy_latest_ts = ts
+                    agy_latest_model = mname
+                agy_7d["turns"] += 1
+                agy_7d["input_tokens"] += in_t
+                agy_7d["cache_read_tokens"] += cr_t
+                agy_7d["output_tokens"] += out_t
+                agy_7d["total_tokens"] += tot_t
+                bm = agy_by_model.setdefault(mname, {"turns": 0, "total_tokens": 0})
+                bm["turns"] += 1
+                bm["total_tokens"] += tot_t
+                if ts >= today_start:
+                    agy_today["turns"] += 1
+                    agy_today["input_tokens"] += in_t
+                    agy_today["cache_read_tokens"] += cr_t
+                    agy_today["output_tokens"] += out_t
+                    agy_today["total_tokens"] += tot_t
+            con.close()
+        except Exception:
+            pass
+    agy_current_model = oc_model or agy_current_model
 
 # ---------------- 2. Codex Model Config, Models Cache & Usage/Quota ----------------
 codex_dir = os.environ.get("CODEX_HOME") or os.path.join(home, ".codex")
@@ -1583,8 +1716,11 @@ if os.path.isfile(state_db):
         pass
 
 out = {
+    "commander_harness": commander_harness,
     "agy": {
-        "installed": bool(agy_bin),
+        "installed": bool(agy_bin) if commander_harness == "agy" else bool(
+            shutil.which("opencode", path=env["PATH"]) or os.path.isfile(os.path.join(home, ".opencode/bin/opencode"))
+        ),
         "current_model": agy_current_model,
         "latest_model": agy_latest_model,
         "latest_at": datetime.datetime.fromtimestamp(agy_latest_ts, datetime.timezone.utc).isoformat(timespec="seconds") if agy_latest_ts else "",
@@ -1662,25 +1798,30 @@ def update_host_ai_models(
     host_id: str,
     *,
     agy_model: str | None = None,
+    opencode_model: str | None = None,
     codex_model: str | None = None,
     codex_effort: str | None = None,
     actor: str = "web-user",
 ) -> dict[str, Any]:
     cfg = get_host_config(host_id)
     safe_re = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}$")
+    model_re = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,119}$")
     am = (agy_model or "").strip() if agy_model is not None else None
+    om = (opencode_model or "").strip() if opencode_model is not None else None
     cm = (codex_model or "").strip() if codex_model is not None else None
     ce = (codex_effort or "").strip() if codex_effort is not None else None
     for val, label in ((am, "agy_model"), (cm, "codex_model"), (ce, "codex_effort")):
         if val and not safe_re.fullmatch(val):
             raise ValueError(f"非法 {label}: {val}")
+    if om and not model_re.fullmatch(om):
+        raise ValueError(f"非法 opencode_model: {om}")
 
     helper_py = r'''
 import json, os, re, shlex, shutil, sys
 from pathlib import Path
 
 payload = json.loads(sys.argv[1])
-am, cm, ce = payload.get("agy_model"), payload.get("codex_model"), payload.get("codex_effort")
+am, om, cm, ce = payload.get("agy_model"), payload.get("opencode_model"), payload.get("codex_model"), payload.get("codex_effort")
 home = Path.home()
 
 # 1. Update ~/.gemini/config/command-center.env
@@ -1707,6 +1848,8 @@ def set_env_key(lines_in, key, val):
 
 if am is not None:
     lines = set_env_key(lines, "CC_AGY_MODEL", am)
+if om is not None:
+    lines = set_env_key(lines, "CC_OPENCODE_MODEL", om)
 if cm is not None:
     lines = set_env_key(lines, "CC_CODEX_MODEL", cm)
 if ce is not None:
@@ -1774,10 +1917,10 @@ if cm is not None or ce is not None:
     cp.write_text(new_toml, encoding="utf-8")
     os.chmod(cp, 0o600)
 
-print(json.dumps({"ok": True, "agy_model": am, "codex_model": cm, "codex_effort": ce}, ensure_ascii=False))
+print(json.dumps({"ok": True, "agy_model": am, "opencode_model": om, "codex_model": cm, "codex_effort": ce}, ensure_ascii=False))
 '''
     t0 = time.monotonic()
-    arg_json = json.dumps({"agy_model": am, "codex_model": cm, "codex_effort": ce}, ensure_ascii=False)
+    arg_json = json.dumps({"agy_model": am, "opencode_model": om, "codex_model": cm, "codex_effort": ce}, ensure_ascii=False)
     proc = subprocess.run(
         [*_ssh_cmd(cfg["ssh_target"], connect_timeout=6), f"python3 - {shlex.quote(arg_json)}"],
         input=helper_py,
@@ -1793,6 +1936,8 @@ print(json.dumps({"ok": True, "agy_model": am, "codex_model": cm, "codex_effort"
     desc_parts = []
     if am is not None:
         desc_parts.append(f"agy={am or 'default'}")
+    if om is not None:
+        desc_parts.append(f"opencode={om or 'default'}")
     if cm is not None:
         desc_parts.append(f"codex={cm}")
     if ce is not None:
@@ -1886,7 +2031,7 @@ import json, os, re, shutil, subprocess, sys, time
 force_restart = (len(sys.argv) > 1 and sys.argv[1] == "1")
 host_id = sys.argv[2] if len(sys.argv) > 2 else ""
 home = os.path.expanduser("~")
-env = {**os.environ, "PATH": f"{home}/.local/bin:{home}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:" + os.environ.get("PATH", "")}
+env = {**os.environ, "PATH": f"{home}/.local/bin:{home}/.opencode/bin:{home}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:" + os.environ.get("PATH", "")}
 
 cc_env = {}
 env_f = os.path.join(home, ".gemini/config/command-center.env")
@@ -1916,6 +2061,23 @@ def _agy_cli_signed_in(home):
 
 token_p = os.path.join(home, ".gemini/antigravity-cli/antigravity-oauth-token")
 agy_logged_in = (os.path.isfile(token_p) and os.path.getsize(token_p) > 10) or _agy_cli_signed_in(home)
+harness = (cc_env.get("CC_COMMANDER_HARNESS") or "agy").strip().lower()
+if harness not in ("agy", "opencode"):
+    harness = "agy"
+harness_label = "OpenCode" if harness == "opencode" else "AGY"
+oc_bin = shutil.which("opencode", path=env["PATH"])
+if not oc_bin:
+    _oc_p = os.path.join(home, ".opencode/bin/opencode")
+    if os.path.isfile(_oc_p) and os.access(_oc_p, os.X_OK):
+        oc_bin = _oc_p
+oc_cfg_p = os.path.join(home, ".config/opencode/opencode.json")
+oc_configured = False
+if os.path.isfile(oc_cfg_p):
+    try:
+        _oc_d = json.load(open(oc_cfg_p, encoding="utf-8"))
+        oc_configured = bool(_oc_d.get("providers") or _oc_d.get("provider"))
+    except Exception:
+        pass
 codex_bin = shutil.which("codex", path=env["PATH"])
 codex_auth = os.path.join(home, ".codex/auth.json")
 codex_logged_in = os.path.isfile(codex_auth) and os.path.getsize(codex_auth) > 10
@@ -1923,7 +2085,14 @@ codex_logged_in = os.path.isfile(codex_auth) and os.path.getsize(codex_auth) > 1
 if not os.path.isfile(launcher) or not os.access(launcher, os.X_OK):
     print(json.dumps({"ok": False, "code": "no_launcher", "started": False, "healed": "", "message": f"{host_id} 尚未配置总管启动脚本 launch_commander.sh"}, ensure_ascii=False))
     sys.exit(0)
-if not agy_bin:
+if harness == "opencode":
+    if not oc_bin:
+        print(json.dumps({"ok": False, "code": "opencode_not_installed", "started": False, "healed": "", "message": f"{host_id} 未安装 OpenCode CLI（找不到 opencode 命令），无法启动总管"}, ensure_ascii=False))
+        sys.exit(0)
+    if not oc_configured:
+        print(json.dumps({"ok": False, "code": "opencode_not_configured", "started": False, "healed": "", "message": f"{host_id} 的 OpenCode 尚未配置 provider（~/.config/opencode/opencode.json）"}, ensure_ascii=False))
+        sys.exit(0)
+elif not agy_bin:
     print(json.dumps({"ok": False, "code": "agy_not_installed", "started": False, "healed": "", "message": f"{host_id} 未安装 AGY CLI（找不到 agy 命令），无法启动总管"}, ensure_ascii=False))
     sys.exit(0)
 
@@ -1945,12 +2114,12 @@ if has_sess:
     except Exception:
         pass
     low = pane_txt.lower()
-    if "do you trust the contents of this project" in low:
+    if harness == "agy" and "do you trust the contents of this project" in low:
         subprocess.run(["tmux", "send-keys", "-t", sess, "Enter"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         healed = "auto_trusted_workspace"
         print(json.dumps({"ok": True, "code": "healed_trust", "started": True, "already_running": True, "healed": healed, "session": sess, "message": f"已自动放行 {host_id} ({sess}) 的目录信任提示，总管开始接单"}, ensure_ascii=False))
         sys.exit(0)
-    if "not signed in" in low or "select login method" in low:
+    if harness == "agy" and ("not signed in" in low or "select login method" in low):
         if agy_logged_in:
             # Stale session from BEFORE the user completed OAuth login! Kill & restart cleanly!
             subprocess.run(["tmux", "kill-session", "-t", sess], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1964,11 +2133,11 @@ if has_sess:
         has_sess = False
         healed = "restarted_exited_shell"
     else:
-        note_cdx = "" if codex_bin else "（注：本机未安装 Codex，任务由 AGY 总管直接执行）"
+        note_cdx = "" if codex_bin else "（注：本机未安装 Codex，任务由总管直接执行）"
         print(json.dumps({"ok": True, "code": "running", "started": False, "already_running": True, "healed": "", "session": sess, "message": f"{host_id} 总管 ({sess}) 在线运行中{note_cdx}"}, ensure_ascii=False))
         sys.exit(0)
 
-if not agy_logged_in:
+if harness == "agy" and not agy_logged_in:
     # Still launch session so user can click ⚡ AGY 总管 and see login prompt, while returning explicit error!
     subprocess.run([launcher], env=env, capture_output=True, text=True, timeout=8.0)
     print(json.dumps({"ok": False, "code": "agy_not_logged_in", "started": True, "already_running": False, "healed": "", "session": sess, "message": f"{host_id} 上的 AGY CLI 尚未登录 Google 账号！已为您打开登录引导会话 ({sess})，请点击「⚡ AGY 总管」完成登录"}, ensure_ascii=False))
@@ -1988,16 +2157,16 @@ try:
         sys.exit(0)
     pt = subprocess.check_output(["tmux", "capture-pane", "-p", "-S", "-30", "-t", sess], text=True, errors="replace", env=env, stderr=subprocess.DEVNULL, timeout=2.0)
     pt_low = pt.lower()
-    if "do you trust the contents of this project" in pt_low:
+    if harness == "agy" and "do you trust the contents of this project" in pt_low:
         subprocess.run(["tmux", "send-keys", "-t", sess, "Enter"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         healed = (healed + "+auto_trusted").strip("+")
-    elif "not signed in" in pt_low or "select login method" in pt_low:
+    elif harness == "agy" and ("not signed in" in pt_low or "select login method" in pt_low):
         print(json.dumps({"ok": False, "code": "agy_auth_unreachable", "started": True, "already_running": False, "healed": healed, "session": sess, "message": f"{host_id} 总管 ({sess}) 启动后未能完成账号校验（请检查代理或登录状态）"}, ensure_ascii=False))
         sys.exit(0)
 except Exception:
     pass
 
-msg = f"已自动重启卡在旧登录页的 {host_id} 总管 ({sess}) 并开始接单" if "stale_login" in healed else f"已在 {host_id} 启动 AGY 总管 ({sess})"
+msg = f"已自动重启卡在旧登录页的 {host_id} 总管 ({sess}) 并开始接单" if "stale_login" in healed else f"已在 {host_id} 启动 {harness_label} 总管 ({sess})"
 print(json.dumps({"ok": True, "code": "started", "started": True, "already_running": False, "healed": healed, "session": sess, "message": msg}, ensure_ascii=False))
 '''
     t0 = time.monotonic()
@@ -3489,7 +3658,7 @@ class FleetMonitor:
             for s in h.get("tmux_sessions") or []:
                 sname = s["session"]
                 kind = s.get("kind", "other")
-                native_agy = kind == "agy"
+                native_agy = kind == "agy" or sname.startswith(("Aagy_", "Bagy_", "Cagy_", "Acmd_")) or sname == "chief"
                 overlay.append({
                     "session": f"{hid}:{sname}",
                     "raw_session": sname,
