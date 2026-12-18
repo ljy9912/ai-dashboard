@@ -379,6 +379,15 @@ if launcher_exists:
         else:
             cmdr_state = "running"
 
+cmdr_mismatch = ""
+if matched_sess is not None and cmdr_state == "running":
+    _mkind = str(matched_sess.get("kind") or "").lower()
+    _mcmd = str(matched_sess.get("cmd") or "").lower()
+    if commander_harness == "opencode" and _mkind != "opencode" and _mcmd not in ("opencode", "opencode2"):
+        cmdr_mismatch = "agy"
+    elif commander_harness == "agy" and (_mkind == "opencode" or _mcmd in ("opencode", "opencode2")):
+        cmdr_mismatch = "opencode"
+
 # Strip internal _pane_joined before serializing
 for s in out["tmux_sessions"]:
     s.pop("_pane_joined", None)
@@ -408,6 +417,14 @@ if launcher_exists:
                 "severity": "warn",
                 "agent": "OpenCode",
                 "message": f"总管会话 ({cmdr_session}) 内的 OpenCode 进程已退出回落到 Shell，点「重启总管」即可拉起。",
+                "action": "restart_cmdr",
+            })
+        elif cmdr_mismatch:
+            issues.append({
+                "code": "cmdr_harness_mismatch",
+                "severity": "warn",
+                "agent": "OpenCode",
+                "message": f"总管会话 ({cmdr_session}) 仍在用 {cmdr_mismatch.upper()} 运行，配置已切换为 OpenCode；点「重启总管」后生效。",
                 "action": "restart_cmdr",
             })
     elif not agy_installed:
@@ -458,6 +475,14 @@ if launcher_exists:
             "message": f"总管会话 ({cmdr_session}) 内的 AGY 进程已退出回落到 Shell，点「重启总管」即可拉起。",
             "action": "restart_cmdr",
         })
+    elif cmdr_mismatch:
+        issues.append({
+            "code": "cmdr_harness_mismatch",
+            "severity": "warn",
+            "agent": "AGY",
+            "message": f"总管会话 ({cmdr_session}) 仍在用 {cmdr_mismatch.upper()} 运行，配置已切换为 AGY；点「重启总管」后生效。",
+            "action": "restart_cmdr",
+        })
 
 exec_mode_cfg = str(probe_cfg.get("exec_mode") or ("agy_claude" if hid == "local" else "agy_codex"))
 if exec_mode_cfg == "agy_codex":
@@ -498,6 +523,7 @@ out["diag"] = {
     "launcher_exists": launcher_exists,
     "commander_session": cmdr_session,
     "commander_state": cmdr_state,
+    "commander_running_harness": cmdr_mismatch,
     "ready": bool(
         launcher_exists
         and ((agy_installed and agy_logged_in) if commander_harness == "agy"
